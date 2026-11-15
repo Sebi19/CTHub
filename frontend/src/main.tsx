@@ -27,6 +27,7 @@ import "./style.css";
 import {AppProvider} from "./hooks/AppContext.tsx";
 import {NotificationsProvider} from "./features/notifications/NotificationsContext.tsx";
 import {PushProvider} from "./features/notifications/push/PushContext.tsx";
+import {FollowsProvider} from "./features/follows/FollowsContext.tsx";
 
 // 3. Create a wrapper component
 function RootWrapper() {
@@ -53,9 +54,11 @@ function RootWrapper() {
                     <BrowserRouter>
                         <NotificationsProvider>
                             <PushProvider>
-                                <AppProvider>
-                                    <AppRoutes />
-                                </AppProvider>
+                                <FollowsProvider>
+                                    <AppProvider>
+                                        <AppRoutes />
+                                    </AppProvider>
+                                </FollowsProvider>
                             </PushProvider>
                         </NotificationsProvider>
                     </BrowserRouter>

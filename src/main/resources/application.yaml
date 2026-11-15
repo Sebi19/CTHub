@@ -57,6 +57,10 @@ app:
   notifications:
     # Read notifications older than this are deleted daily; unread ones are kept.
     retention-days: 90
+    sync:
+      # Kill switch for EVENT_UPDATE notifications produced by the Flow sync (spec Phase 4). Set to
+      # false in prod until the feature has been verified via a manual trigger-sync in dev.
+      enabled: ${SYNC_NOTIFICATIONS_ENABLED:true}
   push:
     # Web Push (VAPID). Push is disabled unless both keys are set. Generate a pair once per
     # environment (e.g. `npx web-push generate-vapid-keys`) and keep it: rotating the keys

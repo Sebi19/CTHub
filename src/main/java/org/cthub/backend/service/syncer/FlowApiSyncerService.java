@@ -2,6 +2,7 @@ package org.cthub.backend.service.syncer;
 
 import lombok.extern.slf4j.Slf4j;
 import org.cthub.backend.model.Season;
+import org.cthub.backend.notification.sync.NewEventNotifier;
 import org.cthub.backend.repository.SeasonRepository;
 import org.cthub.backend.service.syncer.dto.DrahtVenueDto;
 import org.cthub.backend.service.syncer.dto.DrahtVenuesResponseDto;
@@ -26,13 +27,16 @@ public class FlowApiSyncerService {
     private final RestClient drahtClient;
     private final FlowApiPersister persister;
     private final SeasonRepository seasonRepository;
+    private final NewEventNotifier newEventNotifier;
 
     public FlowApiSyncerService(FlowApiPersister persister,
-                                SeasonRepository seasonRepository) {
+                                SeasonRepository seasonRepository,
+                                NewEventNotifier newEventNotifier) {
         this.flowClient = RestClient.builder().baseUrl("https://flow.hands-on-technology.org/api").build();
         this.drahtClient = RestClient.builder().baseUrl("https://draht.hands-on-technology.org/custom/handson/api_proxy.php/handson/node/public").build();
         this.persister = persister;
         this.seasonRepository = seasonRepository;
+        this.newEventNotifier = newEventNotifier;
     }
 
     @Async
@@ -91,9 +95,9 @@ public class FlowApiSyncerService {
                 // Look up the country and coordinates from our pre-fetched map
                 DrahtVenueDto venueData = venueMap.get(event.getChallengeProgram().getDrahtId());
 
-                boolean isSavedAndActive = persister.upsertEventAndTeams(activeSeason, event, publicInfo, venueData);
+                UpsertResult result = persister.upsertEventAndTeams(activeSeason, event, publicInfo, venueData);
 
-                if (isSavedAndActive) {
+                if (result.active()) {
                     processedActiveSlugs.add(event.getSlug());
                     successCount++;
                 } else {
@@ -105,6 +109,7 @@ public class FlowApiSyncerService {
             }
         }
         persister.deactivateMissingEvents(activeSeason, processedActiveSlugs);
+        newEventNotifier.notifyPending(activeSeason);
 
         log.info("✅ API Sync Complete. Successfully synced {} events.", successCount);
     }

@@ -18,7 +18,15 @@ public enum NotificationType {
      */
     WELCOME(EnumSet.noneOf(NotificationChannel.class)),
     /** Free-form announcement sent by an admin to one or all users. */
-    ANNOUNCEMENT(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH));
+    ANNOUNCEMENT(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
+    /** Date/location/removal/team changes on a followed competition, or on an event a followed team is in. */
+    EVENT_UPDATE(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
+    /** Results published/updated for a followed competition or team (Phase 8). */
+    EVENT_RESULTS(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
+    /** A new competition matches the recipient's new-event alert rule. */
+    NEW_EVENT(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
+    /** A team profile the recipient follows was linked, unlinked, or deleted. */
+    TEAM_UPDATE(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH));
 
     private final Set<NotificationChannel> configurableChannels;
 

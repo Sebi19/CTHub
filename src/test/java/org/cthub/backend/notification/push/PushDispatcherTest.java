@@ -1,9 +1,12 @@
 package org.cthub.backend.notification.push;
 
 import org.cthub.backend.notification.NotificationPreferenceService;
+import org.cthub.backend.notification.NotificationSettingsService;
 import org.cthub.backend.notification.event.NotificationsCreatedEvent;
 import org.cthub.backend.notification.model.NotificationChannel;
 import org.cthub.backend.notification.model.NotificationType;
+import org.cthub.backend.notification.render.NotificationTextRenderer;
+import org.cthub.backend.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -29,7 +32,10 @@ class PushDispatcherTest {
     private final VapidAuth vapid = mock(VapidAuth.class);
     private final PushSubscriptionRepository repository = mock(PushSubscriptionRepository.class);
     private final NotificationPreferenceService preferences = mock(NotificationPreferenceService.class);
+    private final NotificationSettingsService settingsService = mock(NotificationSettingsService.class);
+    private final PushDeferralService deferralService = mock(PushDeferralService.class);
     private final WebPushSender sender = mock(WebPushSender.class);
+    private final UserRepository userRepository = mock(UserRepository.class);
     private final PushProperties properties = new PushProperties();
     private PushDispatcher dispatcher;
 
@@ -40,7 +46,10 @@ class PushDispatcherTest {
     @BeforeEach
     void setUp() {
         when(vapid.isEnabled()).thenReturn(true);
-        dispatcher = new PushDispatcher(vapid, properties, repository, preferences, new PushMessageComposer(), sender);
+        when(userRepository.findAllById(any())).thenReturn(List.of());
+        when(settingsService.isQuietBatch(anyCollection(), any())).thenReturn(Map.of());
+        dispatcher = new PushDispatcher(vapid, properties, repository, preferences, settingsService,
+            deferralService, new PushMessageComposer(mock(NotificationTextRenderer.class)), sender, userRepository);
     }
 
     @Test
@@ -100,6 +109,32 @@ class PushDispatcherTest {
         when(vapid.isEnabled()).thenReturn(false);
         dispatcher.dispatch(List.of(announcement(100, 1)));
         verifyNoInteractions(preferences, repository, sender);
+    }
+
+    @Test
+    void defersInsteadOfSendingForRecipientsInQuietHours() {
+        when(preferences.recipientsFor(any(), any(), anyCollection())).thenReturn(Set.of(1L));
+        when(repository.findDeliverable(any(), any())).thenReturn(List.of(alicePhone, aliceLaptop));
+        when(settingsService.isQuietBatch(eq(Set.of(1L)), any())).thenReturn(Map.of(1L, true));
+        Instant quietEnd = Instant.now().plusSeconds(3600);
+        when(settingsService.quietEnd(eq(1L), any())).thenReturn(quietEnd);
+
+        dispatcher.deliver(List.of(announcement(100, 1)));
+
+        verify(deferralService).defer(eq(100L), eq(1L), eq("cthub-ANNOUNCEMENT"), eq(quietEnd));
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void redeliveringAfterQuietHoursNeverDefersAgain() {
+        when(preferences.recipientsFor(any(), any(), anyCollection())).thenReturn(Set.of(1L));
+        when(repository.findDeliverable(any(), any())).thenReturn(List.of(alicePhone));
+        when(sender.send(any(), any(), any(), any())).thenReturn(CompletableFuture.completedFuture(PushResult.DELIVERED));
+
+        dispatcher.deliverDeferred(List.of(announcement(100, 1)));
+
+        verify(sender).send(eq(alicePhone), any(), any(), eq("cthub-ANNOUNCEMENT"));
+        verifyNoInteractions(settingsService, deferralService);
     }
 
     private static NotificationsCreatedEvent.Item announcement(long id, long userId) {

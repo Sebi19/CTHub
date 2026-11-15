@@ -3,15 +3,18 @@ package org.cthub.backend.notification.push;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.cthub.backend.notification.NotificationPreferenceService;
+import org.cthub.backend.notification.NotificationSettingsService;
 import org.cthub.backend.notification.event.NotificationsCreatedEvent;
 import org.cthub.backend.notification.model.NotificationChannel;
 import org.cthub.backend.notification.model.NotificationType;
+import org.cthub.backend.repository.UserRepository;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -49,19 +52,26 @@ public class PushDispatcher {
     private final PushProperties properties;
     private final PushSubscriptionRepository repository;
     private final NotificationPreferenceService preferenceService;
+    private final NotificationSettingsService settingsService;
+    private final PushDeferralService deferralService;
     private final PushMessageComposer composer;
     private final WebPushSender sender;
+    private final UserRepository userRepository;
     private final ThreadPoolExecutor executor;
 
     public PushDispatcher(VapidAuth vapid, PushProperties properties, PushSubscriptionRepository repository,
-                          NotificationPreferenceService preferenceService, PushMessageComposer composer,
-                          WebPushSender sender) {
+                          NotificationPreferenceService preferenceService, NotificationSettingsService settingsService,
+                          PushDeferralService deferralService, PushMessageComposer composer,
+                          WebPushSender sender, UserRepository userRepository) {
         this.vapid = vapid;
         this.properties = properties;
         this.repository = repository;
         this.preferenceService = preferenceService;
+        this.settingsService = settingsService;
+        this.deferralService = deferralService;
         this.composer = composer;
         this.sender = sender;
+        this.userRepository = userRepository;
         AtomicInteger threads = new AtomicInteger();
         this.executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
             new LinkedBlockingQueue<>(QUEUE_CAPACITY),
@@ -87,13 +97,32 @@ public class PushDispatcher {
         });
     }
 
-    /** Synchronous delivery; {@link #dispatch} runs this on the push thread. */
+    /**
+     * Synchronous delivery; {@link #dispatch} runs this on the push thread. Recipients currently in
+     * quiet hours are deferred instead of sent (push only - in-app and e-mail are unaffected).
+     */
     void deliver(List<NotificationsCreatedEvent.Item> items) {
+        deliver(items, true);
+    }
+
+    /**
+     * Redelivers notifications whose push was previously deferred because of quiet hours. Never
+     * defers again: {@link DeferredPushJob} only calls this once the quiet window is already over.
+     */
+    void deliverDeferred(List<NotificationsCreatedEvent.Item> items) {
+        if (!vapid.isEnabled() || items.isEmpty()) {
+            return;
+        }
+        deliver(items, false);
+    }
+
+    private void deliver(List<NotificationsCreatedEvent.Item> items, boolean allowDefer) {
         Map<NotificationType, List<NotificationsCreatedEvent.Item>> byType = items.stream()
             .filter(item -> item.type().supports(NotificationChannel.PUSH))
             .collect(Collectors.groupingBy(NotificationsCreatedEvent.Item::type));
 
         List<CompletableFuture<Void>> sends = new ArrayList<>();
+        Instant now = Instant.now();
         byType.forEach((type, typeItems) -> {
             Set<Long> recipients = preferenceService.recipientsFor(type, NotificationChannel.PUSH,
                 typeItems.stream().map(NotificationsCreatedEvent.Item::userId).toList());
@@ -101,6 +130,8 @@ public class PushDispatcher {
                 return;
             }
             Map<Long, List<PushTarget>> targets = targetsFor(recipients);
+            Map<Long, Locale> locales = localesFor(recipients);
+            Map<Long, Boolean> quiet = allowDefer ? settingsService.isQuietBatch(recipients, now) : Map.of();
             for (NotificationsCreatedEvent.Item item : typeItems) {
                 List<PushTarget> devices = targets.getOrDefault(item.userId(), List.of());
                 if (devices.isEmpty()) {
@@ -109,10 +140,14 @@ public class PushDispatcher {
                 byte[] payload;
                 PushMessage message;
                 try {
-                    message = composer.compose(item);
+                    message = composer.compose(item, locales.getOrDefault(item.userId(), Locale.GERMAN));
                     payload = JSON.writeValueAsBytes(message);
                 } catch (RuntimeException e) {
                     log.error("Could not build push for notification {} ({}).", item.id(), item.type(), e);
+                    continue;
+                }
+                if (quiet.getOrDefault(item.userId(), false)) {
+                    deferralService.defer(item.id(), item.userId(), message.tag(), settingsService.quietEnd(item.userId(), now));
                     continue;
                 }
                 devices.forEach(device -> sends.add(send(device, payload, message.tag())));
@@ -223,6 +258,18 @@ public class PushDispatcher {
             targets.addAll(repository.findDeliverable(ids.subList(i, Math.min(i + LOOKUP_CHUNK, ids.size())), Instant.now()));
         }
         return targets.stream().collect(Collectors.groupingBy(PushTarget::userId));
+    }
+
+    /** Recipients' {@code preferredLocale}, defaulting to German like everywhere else it is read. */
+    private Map<Long, Locale> localesFor(Set<Long> userIds) {
+        List<Long> ids = new ArrayList<>(new LinkedHashSet<>(userIds));
+        Map<Long, Locale> locales = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += LOOKUP_CHUNK) {
+            userRepository.findAllById(ids.subList(i, Math.min(i + LOOKUP_CHUNK, ids.size())))
+                .forEach(user -> locales.put(user.getId(),
+                    user.getPreferredLocale() != null ? Locale.forLanguageTag(user.getPreferredLocale()) : Locale.GERMAN));
+        }
+        return locales;
     }
 
     private static void await(List<? extends CompletableFuture<?>> futures, long timeoutSeconds) {

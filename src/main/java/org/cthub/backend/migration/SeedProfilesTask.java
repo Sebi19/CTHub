@@ -10,6 +10,7 @@ import org.cthub.backend.repository.ImageRepository;
 import org.cthub.backend.repository.SeasonTeamProfileRepository;
 import org.cthub.backend.repository.SeasonTeamRepository;
 import org.cthub.backend.repository.TeamProfileRepository;
+import org.cthub.backend.service.TeamProfileLinkService;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,7 @@ public class SeedProfilesTask implements CommandLineRunner {
     private final TeamProfileRepository profileRepository;
     private final SeasonTeamRepository teamRepository;
     private final SeasonTeamProfileRepository seasonTeamProfileRepository;
+    private final TeamProfileLinkService teamProfileLinkService;
 
 
     private record SeasonTeamProfileRecord(
@@ -115,13 +117,12 @@ public class SeedProfilesTask implements CommandLineRunner {
                         stpr.seasonId, stpr.fllId, profile.getDisplayName());
                     continue;
                 }
-                SeasonTeamProfile teamProfileLink = SeasonTeamProfile.builder()
-                    .seasonTeam(seasonTeam.get())
-                    .teamProfile(profile)
-                    .avatarMode(stpr.avatarMode)
-                    .customAvatarId(stpr.customAvatarImagePath() != null ? uploadImageGetUuid(stpr.customAvatarImagePath()) : null)
-                    .build();
-                seasonTeam.get().setSeasonTeamProfile(teamProfileLink);
+                // TeamProfileLinkService is the only code allowed to create SeasonTeamProfile rows;
+                // seeding is silent (no TEAM_UPDATE notification) since there are no followers yet.
+                SeasonTeamProfile teamProfileLink = teamProfileLinkService.link(seasonTeam.get(), profile, null, true);
+                teamProfileLink.setAvatarMode(stpr.avatarMode);
+                teamProfileLink.setCustomAvatarId(
+                    stpr.customAvatarImagePath() != null ? uploadImageGetUuid(stpr.customAvatarImagePath()) : null);
                 seasonTeamProfileRepository.save(teamProfileLink);
                 log.info("Linked TeamProfile '{}' to SeasonTeam (Season: '{}', FLL ID: '{}') with AvatarMode '{}'",
                     profile.getDisplayName(), stpr.seasonId, stpr.fllId, stpr.avatarMode);

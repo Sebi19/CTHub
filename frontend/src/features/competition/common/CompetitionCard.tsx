@@ -10,6 +10,7 @@ import {
 } from "../../../utils/competitionUtils.ts";
 import {CompetitionTypeBadge} from "../../common/competition/CompetitionTypeBadge.tsx";
 import {CountryBadge} from "../../common/CountryBadge.tsx";
+import {FollowButton} from "../../follows/FollowButton.tsx";
 
 // Creating a flexible type that works for both the old Dto and your new ShortInfoDto
 interface CompetitionCardProps {
@@ -56,7 +57,14 @@ export const CompetitionCard = ({ competition }: CompetitionCardProps) => {
             <Stack gap="sm" style={{ flexGrow: 1 }}>
                 <Group justify="space-between" wrap="nowrap">
                     <CompetitionTypeBadge type={competition.type} />
-                    <CountryBadge country={competition.country} />
+                    <Group gap="xs" wrap="nowrap">
+                        <CountryBadge country={competition.country} />
+                        <FollowButton
+                            variant="icon"
+                            size="xs"
+                            target={{ kind: 'competition', id: competition.id, name: competition.name }}
+                        />
+                    </Group>
                 </Group>
 
                 <Text fw={700} size="lg" lineClamp={2}>{competition.name}</Text>

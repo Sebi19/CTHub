@@ -26,6 +26,7 @@ import {NotFoundPage} from "../error/NotFoundPage.tsx";
 import {ServerErrorPage} from "../error/ServerErrorPage.tsx";
 import {NavigateBackButton} from "../common/navigation/NavigateBackButton.tsx";
 import {useAppContext} from "../../hooks/AppContext.tsx";
+import {FollowButton} from "../follows/FollowButton.tsx";
 
 export const TeamProfileDetailPage = () => {
     const {t} = useTranslation();
@@ -95,7 +96,7 @@ export const TeamProfileDetailPage = () => {
         // TODO: Extract into a seperate component
         const teamProfileTab = (
             <Paper shadow="md" radius="lg" p={{ base: 'md', sm: 'xl' }} mb="xl" withBorder>
-                <Flex direction={{ base: 'column', xs: 'row' }} align={{ base: 'center', xs: 'flex-start' }} gap="md">
+                <Flex direction={{ base: 'column', xs: 'row' }} align={{ base: 'center', xs: 'flex-start' }} gap="md" style={{ flex: 1 }}>
                     <ProfileAvatar
                         avatarUrl={profile.avatarUrl}
                         size={120}
@@ -103,8 +104,11 @@ export const TeamProfileDetailPage = () => {
                         color="initials"
                     />
 
-                    <Stack gap="xs" miw={0} align={isMobile ? 'center' : undefined} ta={{ base: 'center', xs: 'left' }}>
-                        <Title order={1}>{profile.profileName}</Title>
+                    <Stack gap="xs" miw={0} align={isMobile ? 'center' : undefined} ta={{ base: 'center', xs: 'left' }} style={{ flex: 1 }}>
+                        <Group justify="space-between" w="100%" align="flex-start" wrap="wrap">
+                            <Title order={1}>{profile.profileName}</Title>
+                            <FollowButton target={{ kind: 'profile', profileUrl: profile.profileUrl, name: profile.profileName }} />
+                        </Group>
 
                         {latestSeason && (
                             <Group gap={isMobile ? 'xs' : 'xl'} c="dimmed" mt="xs" justify={isMobile ? 'center' : undefined}>
@@ -140,7 +144,7 @@ export const TeamProfileDetailPage = () => {
             ...sortedSeasons.map((season) => ({
                 value: season.season.id,
                 label: `${season.season.id} (${season.season.name})`,
-                content: <SeasonTeamDetails teamDetails={season} hideSeasonBadge={true} />
+                content: <SeasonTeamDetails teamDetails={season} hideSeasonBadge={true} hideFollowButton={true} />
             })),
         ];
     }, [profile, t, isMobile]);

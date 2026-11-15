@@ -79,6 +79,15 @@ public interface CompetitionRepository extends JpaRepository<Competition, Long> 
 
     int countBySeasonAndActiveTrue(Season season);
 
+    /** Active, Flow-synced competitions of the season that no new-event alert has considered yet (spec P5). */
+    @Query("SELECT c FROM Competition c " +
+        "JOIN FETCH c.season s " +
+        "WHERE s.id = :seasonId " +
+        "AND c.active = true " +
+        "AND c.flowId IS NOT NULL " +
+        "AND c.newEventNotifiedAt IS NULL")
+    List<Competition> findPendingNewEventAlerts(@Param("seasonId") String seasonId);
+
     @Query("""
         SELECT c,
         GREATEST(

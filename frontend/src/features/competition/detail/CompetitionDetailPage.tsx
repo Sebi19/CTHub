@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {
     Container,
     Title,
@@ -42,6 +42,7 @@ import {ServerErrorPage} from "../../error/ServerErrorPage.tsx";
 import {NavigateBackButton} from "../../common/navigation/NavigateBackButton.tsx";
 import {useAppContext} from "../../../hooks/AppContext.tsx";
 import {CountryBadge} from "../../common/CountryBadge.tsx";
+import {FollowButton} from "../../follows/FollowButton.tsx";
 
 export const CompetitionDetailPage = () => {
     const { seasonId, urlPart } = useParams();
@@ -116,6 +117,22 @@ export const CompetitionDetailPage = () => {
         key: `competition-tab-${seasonId}-${urlPart}`,
         defaultValue: null,
     });
+
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    // Notification links (and other deep links) can append `?tab=...` to pick a tab; once the tabs
+    // are known, honour it once and strip it from the URL so it doesn't stick around on navigation.
+    useEffect(() => {
+        const requestedTab = searchParams.get('tab');
+        if (!requestedTab || tabItems.length === 0) return;
+        if (tabItems.some((item) => item.value === requestedTab)) {
+            setActiveTab(requestedTab);
+        }
+        setSearchParams((params) => {
+            params.delete('tab');
+            return params;
+        }, { replace: true });
+    }, [searchParams, setSearchParams, setActiveTab, tabItems]);
 
     const currentTab = activeTab || (competition?.results ? 'awards' : 'teams');
 
@@ -255,6 +272,8 @@ export const CompetitionDetailPage = () => {
                     style={{zIndex: 10}}
                     mb="sm"
                 >
+                    <FollowButton target={{ kind: 'competition', id: competition.id, name: competition.name }} />
+
                     {!competition.newApiCompetition && (
                         <Button
                             component="a"

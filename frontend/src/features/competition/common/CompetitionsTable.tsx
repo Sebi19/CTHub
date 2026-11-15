@@ -7,6 +7,7 @@ import { getCompetitionTypeColor, getFormattedCompetitionDate } from '../../../u
 import type {CompetitionShortInfoDto} from "../../../api/generated.ts";
 import {CompetitionTypeBadge} from "../../common/competition/CompetitionTypeBadge.tsx";
 import {CountryBadge} from "../../common/CountryBadge.tsx";
+import {FollowButton} from "../../follows/FollowButton.tsx";
 
 interface CompetitionTableProps {
     competitions: CompetitionShortInfoDto[];
@@ -25,6 +26,7 @@ export const CompetitionsTable = ({ competitions }: CompetitionTableProps) => {
                     <Table.Th>{t("app.competition.previous.header.type")}</Table.Th>
                     <Table.Th>{t("app.competition.previous.header.country")}</Table.Th>
                     <Table.Th style={{ width: '180px' }}>{t("app.competition.overview.capacity")}</Table.Th>
+                    <Table.Th style={{ width: '48px' }} />
                 </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -75,6 +77,13 @@ export const CompetitionsTable = ({ competitions }: CompetitionTableProps) => {
                                 ) : (
                                     <Text c="dimmed" size="xs">-</Text>
                                 )}
+                            </Table.Td>
+                            <Table.Td onClick={(e) => e.stopPropagation()}>
+                                <FollowButton
+                                    variant="icon"
+                                    size="xs"
+                                    target={{ kind: 'competition', id: comp.id, name: comp.name }}
+                                />
                             </Table.Td>
                         </Table.Tr>
                     );

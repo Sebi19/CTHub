@@ -7,14 +7,18 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.cthub.backend.auth.session.SessionIssuer;
 import org.cthub.backend.dto.notification.MarkAllReadRequestDto;
+import org.cthub.backend.dto.notification.NewEventAlertDto;
 import org.cthub.backend.dto.notification.NotificationDto;
 import org.cthub.backend.dto.notification.NotificationPageDto;
 import org.cthub.backend.dto.notification.NotificationPreferenceDto;
+import org.cthub.backend.dto.notification.NotificationSettingsDto;
 import org.cthub.backend.dto.notification.UnreadCountDto;
 import org.cthub.backend.mapper.NotificationMapper;
 import org.cthub.backend.model.User;
+import org.cthub.backend.notification.NewEventAlertService;
 import org.cthub.backend.notification.NotificationPreferenceService;
 import org.cthub.backend.notification.NotificationService;
+import org.cthub.backend.notification.NotificationSettingsService;
 import org.cthub.backend.notification.live.LiveNotificationBroker;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -34,6 +38,8 @@ public class NotificationController {
 
     private final NotificationService notificationService;
     private final NotificationPreferenceService preferenceService;
+    private final NewEventAlertService newEventAlertService;
+    private final NotificationSettingsService notificationSettingsService;
     private final NotificationMapper notificationMapper;
     private final LiveNotificationBroker liveNotificationBroker;
 
@@ -53,6 +59,36 @@ public class NotificationController {
             notificationMapper.toDomain(request.getType()),
             notificationMapper.toDomain(request.getChannel()),
             request.getEnabled()));
+    }
+
+    /** The user's new-event alert rule (spec &sect;1.1, &sect;P5); empty lists mean "all". */
+    // GET /api/notifications/new-event-alert
+    @GetMapping("/new-event-alert")
+    public NewEventAlertDto getNewEventAlert(@AuthenticationPrincipal User user) {
+        return notificationMapper.toDto(newEventAlertService.get(user.getId()));
+    }
+
+    // PUT /api/notifications/new-event-alert
+    @PutMapping("/new-event-alert")
+    public NewEventAlertDto updateNewEventAlert(
+        @AuthenticationPrincipal User user, @Valid @RequestBody NewEventAlertDto request) {
+        return notificationMapper.toDto(newEventAlertService.update(
+            user.getId(), request.getEnabled(), request.getCountries(), request.getStages()));
+    }
+
+    /** The user's quiet-hours setting (spec &sect;1.1, &sect;P7); delays push delivery only. */
+    // GET /api/notifications/settings
+    @GetMapping("/settings")
+    public NotificationSettingsDto getNotificationSettings(@AuthenticationPrincipal User user) {
+        return notificationMapper.toDto(notificationSettingsService.get(user.getId()));
+    }
+
+    // PUT /api/notifications/settings
+    @PutMapping("/settings")
+    public NotificationSettingsDto updateNotificationSettings(
+        @AuthenticationPrincipal User user, @Valid @RequestBody NotificationSettingsDto request) {
+        return notificationMapper.toDto(notificationSettingsService.update(
+            user.getId(), request.getQuietHoursEnabled(), request.getQuietStart(), request.getQuietEnd()));
     }
 
     // GET /api/notifications?cursor=123&size=20&unreadOnly=false

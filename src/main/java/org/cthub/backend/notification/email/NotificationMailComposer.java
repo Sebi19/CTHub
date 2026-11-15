@@ -5,6 +5,8 @@ import org.cthub.backend.mail.config.MailProperties;
 import org.cthub.backend.mail.render.NotificationMailModel;
 import org.cthub.backend.model.User;
 import org.cthub.backend.notification.event.NotificationsCreatedEvent;
+import org.cthub.backend.notification.render.NotificationTextRenderer;
+import org.cthub.backend.notification.render.RenderedNotification;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +27,7 @@ public class NotificationMailComposer {
 
     private final MessageSource mailMessageSource;
     private final MailProperties mailProperties;
+    private final NotificationTextRenderer renderer;
 
     public NotificationMailModel compose(NotificationsCreatedEvent.Item item, User recipient, Locale locale) {
         Map<String, String> params = item.params();
@@ -34,6 +37,16 @@ public class NotificationMailComposer {
         return switch (item.type()) {
             case ANNOUNCEMENT -> new NotificationMailModel(
                 recipient.getFirstName(), params.get("title"), params.get("body"), actionUrl, typeLabel);
+
+            case EVENT_UPDATE, NEW_EVENT, TEAM_UPDATE -> {
+                RenderedNotification rendered = renderer.render(item.type(), params, locale);
+                yield new NotificationMailModel(
+                    recipient.getFirstName(), rendered.title(), rendered.body(), actionUrl, typeLabel);
+            }
+
+            case EVENT_RESULTS -> throw new IllegalStateException(
+                "EVENT_RESULTS mail is implemented together with the result sync (Phase 8).");
+
             case WELCOME -> throw new IllegalStateException(
                 "WELCOME notifications are not delivered by e-mail; the transactional welcome mail covers them.");
         };

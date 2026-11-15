@@ -12,12 +12,15 @@ import {SeasonTeamAvatar} from "../common/team/avatar/SeasonTeamAvatar.tsx";
 import {useState} from "react";
 import {TeamRobotgameStats} from "../common/team/TeamRobotgameStats.tsx";
 import {CountryBadge} from "../common/CountryBadge.tsx";
+import {FollowButton} from "../follows/FollowButton.tsx";
 
 interface SeasonTeamDetailsProps {
     teamDetails: SeasonTeamDetailsDto;
     hideSeasonBadge?: boolean;
+    /** Omit the follow button, e.g. when the enclosing page already shows one for the linked profile. */
+    hideFollowButton?: boolean;
 }
-export const SeasonTeamDetails = ({teamDetails, hideSeasonBadge}: SeasonTeamDetailsProps) => {
+export const SeasonTeamDetails = ({teamDetails, hideSeasonBadge, hideFollowButton}: SeasonTeamDetailsProps) => {
     const {t} = useTranslation();
     // Sort competitions by date (oldest first, so it reads like a journey)
     const sortedRecords = [...(teamDetails.competitionRecords)].sort((a, b) =>
@@ -101,6 +104,23 @@ export const SeasonTeamDetails = ({teamDetails, hideSeasonBadge}: SeasonTeamDeta
                     style={{zIndex: 10}}
                     mb="sm"
                 >
+                    {!hideFollowButton && (
+                        <FollowButton target={{
+                            kind: 'team',
+                            team: {
+                                season: teamDetails.season,
+                                fllId: teamDetails.fllId,
+                                name: teamDetails.name,
+                                seasonTeamProfile: teamDetails.seasonTeamProfile && {
+                                    profile: {
+                                        profileUrl: teamDetails.seasonTeamProfile.profile.profileUrl,
+                                        profileName: teamDetails.seasonTeamProfile.profile.profileName,
+                                    },
+                                },
+                            },
+                        }} />
+                    )}
+
                     {visibleLinks.map((link, index) => {
                         return (
                             <Button

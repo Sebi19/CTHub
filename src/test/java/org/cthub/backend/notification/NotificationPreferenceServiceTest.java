@@ -61,7 +61,15 @@ class NotificationPreferenceServiceTest {
     void listsOnlyConfigurableCombinationsWithOptInDefaults() {
         assertThat(service.list(alice.getId())).containsExactly(
             new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.EMAIL, false),
-            new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.PUSH, true));
+            new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.EVENT_UPDATE, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.EVENT_UPDATE, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.EVENT_RESULTS, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.EVENT_RESULTS, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.NEW_EVENT, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.NEW_EVENT, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.TEAM_UPDATE, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.TEAM_UPDATE, NotificationChannel.PUSH, true));
     }
 
     @Test
@@ -73,10 +81,26 @@ class NotificationPreferenceServiceTest {
         assertThat(repository.findByUserId(alice.getId())).hasSize(1);
         assertThat(service.list(alice.getId())).containsExactly(
             new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.EMAIL, true),
-            new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.PUSH, true));
+            new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.EVENT_UPDATE, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.EVENT_UPDATE, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.EVENT_RESULTS, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.EVENT_RESULTS, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.NEW_EVENT, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.NEW_EVENT, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.TEAM_UPDATE, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.TEAM_UPDATE, NotificationChannel.PUSH, true));
         assertThat(service.list(bob.getId())).containsExactly(
             new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.EMAIL, false),
-            new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.PUSH, true));
+            new EffectivePreference(NotificationType.ANNOUNCEMENT, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.EVENT_UPDATE, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.EVENT_UPDATE, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.EVENT_RESULTS, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.EVENT_RESULTS, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.NEW_EVENT, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.NEW_EVENT, NotificationChannel.PUSH, true),
+            new EffectivePreference(NotificationType.TEAM_UPDATE, NotificationChannel.EMAIL, false),
+            new EffectivePreference(NotificationType.TEAM_UPDATE, NotificationChannel.PUSH, true));
     }
 
     @Test

@@ -39,12 +39,6 @@ export enum SearchResultTypeDto {
   SEASON = "SEASON",
 }
 
-export enum CompetitionType {
-  REGIONAL = "REGIONAL",
-  QUALIFICATION = "QUALIFICATION",
-  FINAL = "FINAL",
-}
-
 export enum CompetitionAwardCategoryDto {
   CHAMPION = "CHAMPION",
   RESEARCH = "RESEARCH",
@@ -85,14 +79,38 @@ export enum LoginAttemptPurpose {
   STEP_UP = "STEP_UP",
 }
 
+export enum FollowTargetTypeDto {
+  COMPETITION = "COMPETITION",
+  SEASON_TEAM = "SEASON_TEAM",
+  TEAM_PROFILE = "TEAM_PROFILE",
+}
+
+export enum CompetitionType {
+  REGIONAL = "REGIONAL",
+  QUALIFICATION = "QUALIFICATION",
+  FINAL = "FINAL",
+}
+
 export enum NotificationTypeDto {
   WELCOME = "WELCOME",
   ANNOUNCEMENT = "ANNOUNCEMENT",
+  EVENT_UPDATE = "EVENT_UPDATE",
+  EVENT_RESULTS = "EVENT_RESULTS",
+  NEW_EVENT = "NEW_EVENT",
+  TEAM_UPDATE = "TEAM_UPDATE",
 }
 
 export enum NotificationChannelDto {
   EMAIL = "EMAIL",
   PUSH = "PUSH",
+}
+
+export interface NotificationSettingsDto {
+  quietHoursEnabled: boolean;
+  /** @format time-local */
+  quietStart: string;
+  /** @format time-local */
+  quietEnd: string;
 }
 
 export interface PushSubscriptionRequestDto {
@@ -135,6 +153,51 @@ export interface NotificationPreferenceDto {
   type: NotificationTypeDto;
   channel: NotificationChannelDto;
   enabled: boolean;
+}
+
+export interface NewEventAlertDto {
+  enabled: boolean;
+  countries?: string[];
+  stages?: string[];
+}
+
+export interface FollowCompetitionSummaryDto {
+  /** @format int64 */
+  id: number;
+  name: string;
+  seasonId: string;
+  urlPart: string;
+  type: CompetitionType;
+  country?: string;
+  /** @format date */
+  date?: string;
+  active: boolean;
+}
+
+export interface FollowDto {
+  /** @format int64 */
+  id: number;
+  targetType: FollowTargetTypeDto;
+  /** @format date-time */
+  createdAt: string;
+  competition?: FollowCompetitionSummaryDto;
+  seasonTeam?: FollowSeasonTeamSummaryDto;
+  teamProfile?: FollowTeamProfileSummaryDto;
+}
+
+export interface FollowSeasonTeamSummaryDto {
+  /** @format int64 */
+  id: number;
+  seasonId: string;
+  fllId: string;
+  name: string;
+}
+
+export interface FollowTeamProfileSummaryDto {
+  /** @format int64 */
+  id: number;
+  customUrl: string;
+  displayName: string;
 }
 
 export interface SetPasswordRequestDto {
@@ -980,6 +1043,39 @@ export class Api<
     /**
      * No description
      *
+     * @tags notification-controller
+     * @name GetNotificationSettings
+     * @request GET:/api/notifications/settings
+     */
+    getNotificationSettings: (params: RequestParams = {}) =>
+      this.request<NotificationSettingsDto, any>({
+        path: `/api/notifications/settings`,
+        method: "GET",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags notification-controller
+     * @name UpdateNotificationSettings
+     * @request PUT:/api/notifications/settings
+     */
+    updateNotificationSettings: (
+      data: NotificationSettingsDto,
+      params: RequestParams = {},
+    ) =>
+      this.request<NotificationSettingsDto, any>({
+        path: `/api/notifications/settings`,
+        method: "PUT",
+        body: data,
+        type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
      * @tags push-controller
      * @name ListPushSubscriptions
      * @request GET:/api/notifications/push/subscriptions
@@ -1040,6 +1136,124 @@ export class Api<
         method: "PUT",
         body: data,
         type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags notification-controller
+     * @name GetNewEventAlert
+     * @request GET:/api/notifications/new-event-alert
+     */
+    getNewEventAlert: (params: RequestParams = {}) =>
+      this.request<NewEventAlertDto, any>({
+        path: `/api/notifications/new-event-alert`,
+        method: "GET",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags notification-controller
+     * @name UpdateNewEventAlert
+     * @request PUT:/api/notifications/new-event-alert
+     */
+    updateNewEventAlert: (data: NewEventAlertDto, params: RequestParams = {}) =>
+      this.request<NewEventAlertDto, any>({
+        path: `/api/notifications/new-event-alert`,
+        method: "PUT",
+        body: data,
+        type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name FollowTeam
+     * @request PUT:/api/follows/teams/{seasonId}/{fllId}
+     */
+    followTeam: (seasonId: string, fllId: string, params: RequestParams = {}) =>
+      this.request<FollowDto, any>({
+        path: `/api/follows/teams/${seasonId}/${fllId}`,
+        method: "PUT",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name UnfollowTeam
+     * @request DELETE:/api/follows/teams/{seasonId}/{fllId}
+     */
+    unfollowTeam: (
+      seasonId: string,
+      fllId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<void, any>({
+        path: `/api/follows/teams/${seasonId}/${fllId}`,
+        method: "DELETE",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name FollowProfile
+     * @request PUT:/api/follows/profiles/{customUrl}
+     */
+    followProfile: (customUrl: string, params: RequestParams = {}) =>
+      this.request<FollowDto, any>({
+        path: `/api/follows/profiles/${customUrl}`,
+        method: "PUT",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name UnfollowProfile
+     * @request DELETE:/api/follows/profiles/{customUrl}
+     */
+    unfollowProfile: (customUrl: string, params: RequestParams = {}) =>
+      this.request<void, any>({
+        path: `/api/follows/profiles/${customUrl}`,
+        method: "DELETE",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name FollowCompetition
+     * @request PUT:/api/follows/competitions/{competitionId}
+     */
+    followCompetition: (competitionId: number, params: RequestParams = {}) =>
+      this.request<FollowDto, any>({
+        path: `/api/follows/competitions/${competitionId}`,
+        method: "PUT",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name UnfollowCompetition
+     * @request DELETE:/api/follows/competitions/{competitionId}
+     */
+    unfollowCompetition: (competitionId: number, params: RequestParams = {}) =>
+      this.request<void, any>({
+        path: `/api/follows/competitions/${competitionId}`,
+        method: "DELETE",
         ...params,
       }),
 
@@ -2060,6 +2274,20 @@ export class Api<
     downloadImage: (id: string, params: RequestParams = {}) =>
       this.request<string, any>({
         path: `/api/images/${id}`,
+        method: "GET",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags follow-controller
+     * @name ListFollows
+     * @request GET:/api/follows
+     */
+    listFollows: (params: RequestParams = {}) =>
+      this.request<FollowDto[], any>({
+        path: `/api/follows`,
         method: "GET",
         ...params,
       }),

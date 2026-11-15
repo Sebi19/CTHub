@@ -5,16 +5,22 @@ import lombok.extern.slf4j.Slf4j;
 import org.cthub.backend.model.Competition;
 import org.cthub.backend.model.Season;
 import org.cthub.backend.model.SeasonTeam;
+import org.cthub.backend.notification.sync.CompetitionChangedEvent;
 import org.cthub.backend.repository.CompetitionRepository;
 import org.cthub.backend.repository.SeasonTeamRepository;
+import org.cthub.backend.service.syncer.change.CompetitionChangeDetector;
+import org.cthub.backend.service.syncer.change.CompetitionChangeSet;
+import org.cthub.backend.service.syncer.change.CompetitionSnapshot;
 import org.cthub.backend.service.syncer.dto.DrahtVenueDto;
 import org.cthub.backend.service.syncer.dto.FlowEventDto;
 import org.cthub.backend.service.syncer.dto.FlowPublicInfoDto;
 import org.cthub.backend.service.syncer.dto.FlowTeamDto;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,12 +36,14 @@ public class FlowApiPersister {
 
     private final CompetitionRepository competitionRepository;
     private final SeasonTeamRepository seasonTeamRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
-     * @return true if the event was successfully synced and is active, false if skipped/deactivated.
+     * @return the active flag plus what changed in this sync run, so the (Phase 4) notification
+     * pipeline can tell followers about it.
      */
     @Transactional
-    public boolean upsertEventAndTeams(Season activeSeason, FlowEventDto eventDto, FlowPublicInfoDto publicInfo, DrahtVenueDto venueDto) {
+    public UpsertResult upsertEventAndTeams(Season activeSeason, FlowEventDto eventDto, FlowPublicInfoDto publicInfo, DrahtVenueDto venueDto) {
 
         // 1. Find existing competition
         Optional<Competition> existingOpt = competitionRepository.findByFlowId(eventDto.getId());
@@ -52,16 +60,19 @@ public class FlowApiPersister {
                         comp.setActive(false);
                         competitionRepository.save(comp);
                         log.info("📉 Deactivated {} because Draht venue data went missing.", comp.getName());
+                        return finish(false, removedChangeSet(comp));
                     }
                 } else {
                     log.warn("⏭️ Skipped new event {} because Draht venue data is missing.", eventDto.getName());
                 }
-                return false;
+                return finish(false, null);
             }
         }
 
         // 3. UPSERT ACTIVE COMPETITION
+        boolean created = existingOpt.isEmpty();
         Competition comp = existingOpt.orElseGet(() -> Competition.builder().season(activeSeason).build());
+        CompetitionSnapshot before = created ? null : CompetitionSnapshot.of(comp);
 
         comp.setFlowId(eventDto.getId());
         comp.setChallengeId(eventDto.getChallengeProgram().getEvent());
@@ -133,11 +144,13 @@ public class FlowApiPersister {
         competitionRepository.save(comp);
 
         // 2. UPSERT TEAMS
+        TeamSyncResult teamSync = TeamSyncResult.EMPTY;
         if (publicInfo != null && publicInfo.getTeams() != null && publicInfo.getTeams().getChallengeLane() != null) {
-            syncTeams(comp, activeSeason, publicInfo.getTeams().getChallengeLane().getTeams());
+            teamSync = syncTeams(comp, activeSeason, publicInfo.getTeams().getChallengeLane().getTeams());
         }
 
-        return true;
+        CompetitionChangeSet changes = buildChangeSet(comp, activeSeason, created, before, teamSync);
+        return finish(true, changes);
     }
 
     /**
@@ -154,6 +167,7 @@ public class FlowApiPersister {
                 log.info("📉 Competition disappeared from API list: {} (Setting inactive)", comp.getName());
                 comp.setActive(false);
                 changesMade = true;
+                eventPublisher.publishEvent(new CompetitionChangedEvent(removedChangeSet(comp)));
             }
         }
 
@@ -162,8 +176,41 @@ public class FlowApiPersister {
         }
     }
 
-    private void syncTeams(Competition comp, Season season, List<FlowTeamDto> apiTeams) {
-        if (apiTeams == null) return;
+    /** Wraps the boolean/changeset pair and publishes the change event, if any, exactly once. */
+    private UpsertResult finish(boolean active, CompetitionChangeSet changes) {
+        if (changes != null && !changes.isEmpty()) {
+            eventPublisher.publishEvent(new CompetitionChangedEvent(changes));
+        }
+        return new UpsertResult(active, changes);
+    }
+
+    private CompetitionChangeSet removedChangeSet(Competition comp) {
+        return new CompetitionChangeSet(
+            comp.getId(), comp.getName(), comp.getSeason().getId(), comp.getUrlPart(),
+            false, null, null, CompetitionChangeSet.Status.REMOVED, List.of(), List.of());
+    }
+
+    private CompetitionChangeSet buildChangeSet(
+        Competition comp, Season season, boolean created, CompetitionSnapshot before, TeamSyncResult teamSync) {
+
+        CompetitionChangeSet.DateChange dateChange = null;
+        CompetitionChangeSet.LocationChange locationChange = null;
+        CompetitionChangeSet.Status status = null;
+
+        if (!created) {
+            CompetitionSnapshot after = CompetitionSnapshot.of(comp);
+            dateChange = CompetitionChangeDetector.dateChange(before, after);
+            locationChange = CompetitionChangeDetector.locationChange(before, after);
+            status = CompetitionChangeDetector.statusChange(before.active(), after.active());
+        }
+
+        return new CompetitionChangeSet(
+            comp.getId(), comp.getName(), season.getId(), comp.getUrlPart(),
+            created, dateChange, locationChange, status, teamSync.added(), teamSync.removed());
+    }
+
+    private TeamSyncResult syncTeams(Competition comp, Season season, List<FlowTeamDto> apiTeams) {
+        if (apiTeams == null) return TeamSyncResult.EMPTY;
 
         // Fetch existing teams for this competition
         Map<String, SeasonTeam> existingTeams = seasonTeamRepository.findByRegisteredCompetitionsContains(comp)
@@ -171,12 +218,15 @@ public class FlowApiPersister {
             .collect(Collectors.toMap(SeasonTeam::getFllId, Function.identity()));
 
         Set<String> processedFllIds = new HashSet<>();
+        List<CompetitionChangeSet.TeamRef> added = new ArrayList<>();
+        List<CompetitionChangeSet.TeamRef> removed = new ArrayList<>();
 
         for (FlowTeamDto apiTeam : apiTeams) {
             processedFllIds.add(apiTeam.getFllId());
 
             // Check if team already linked, otherwise check globally in this season, otherwise create new
             SeasonTeam team = existingTeams.get(apiTeam.getFllId());
+            boolean wasRegistered = team != null;
             if (team == null) {
                 team = seasonTeamRepository.findBySeasonIdAndFllIdWithDetails(season.getId(), apiTeam.getFllId())
                     .orElseGet(() -> SeasonTeam.builder()
@@ -195,7 +245,10 @@ public class FlowApiPersister {
             team.setActive(true);
 
             team.getRegisteredCompetitions().add(comp);
-            seasonTeamRepository.save(team);
+            team = seasonTeamRepository.save(team);
+            if (!wasRegistered) {
+                added.add(new CompetitionChangeSet.TeamRef(team.getId(), team.getName()));
+            }
         }
 
         // Remove dropped out teams
@@ -207,8 +260,15 @@ public class FlowApiPersister {
                     existing.setActive(false);
                 }
                 seasonTeamRepository.save(existing);
+                removed.add(new CompetitionChangeSet.TeamRef(existing.getId(), existing.getName()));
             }
         }
+
+        return new TeamSyncResult(added, removed);
+    }
+
+    private record TeamSyncResult(List<CompetitionChangeSet.TeamRef> added, List<CompetitionChangeSet.TeamRef> removed) {
+        static final TeamSyncResult EMPTY = new TeamSyncResult(List.of(), List.of());
     }
 
     private LocalDate parseEventDate(String dateStr) {

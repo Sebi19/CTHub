@@ -5,6 +5,11 @@ server:
 cors:
   allowed-origins: "https://challengeteamhub.org,https://cthub.up.railway.app"
 app:
+  notifications:
+    sync:
+      # Kill switch: stays off until the Flow-sync notification pipeline has been verified via a
+      # manual trigger-sync in dev, then flipped on with SYNC_NOTIFICATIONS_ENABLED=true.
+      enabled: ${SYNC_NOTIFICATIONS_ENABLED:false}
   security:
     admin-password: "${ADMIN_PASSWORD}"
     # Base64 256-bit AES key encrypting TOTP secrets; rotating it disables every authenticator app.

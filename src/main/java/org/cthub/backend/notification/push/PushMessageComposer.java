@@ -1,6 +1,9 @@
 package org.cthub.backend.notification.push;
 
+import lombok.RequiredArgsConstructor;
 import org.cthub.backend.notification.event.NotificationsCreatedEvent;
+import org.cthub.backend.notification.render.NotificationTextRenderer;
+import org.cthub.backend.notification.render.RenderedNotification;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
@@ -12,6 +15,7 @@ import java.util.UUID;
  * {@link org.cthub.backend.notification.model.NotificationType} forces a decision about its push text.
  */
 @Component
+@RequiredArgsConstructor
 public class PushMessageComposer {
 
     /** Frontend route opened when the notification itself has no link. */
@@ -20,15 +24,28 @@ public class PushMessageComposer {
     private static final int MAX_TITLE = 120;
     private static final int MAX_BODY = 600;
 
-    public PushMessage compose(NotificationsCreatedEvent.Item item) {
+    private final NotificationTextRenderer renderer;
+
+    public PushMessage compose(NotificationsCreatedEvent.Item item, Locale locale) {
         Map<String, String> params = item.params();
         String url = item.link() != null ? item.link() : NOTIFICATIONS_PATH;
-        String tag = tag(item.type().name());
+        String tag = tagFor(item);
 
         return switch (item.type()) {
             case ANNOUNCEMENT -> new PushMessage(
                 item.id(), item.type().name(), truncate(params.get("title"), MAX_TITLE),
                 truncate(params.get("body"), MAX_BODY), url, tag);
+
+            case EVENT_UPDATE, NEW_EVENT, TEAM_UPDATE -> {
+                RenderedNotification rendered = renderer.render(item.type(), params, locale);
+                yield new PushMessage(
+                    item.id(), item.type().name(), truncate(rendered.title(), MAX_TITLE),
+                    truncate(rendered.body(), MAX_BODY), url, tag);
+            }
+
+            case EVENT_RESULTS -> throw new IllegalStateException(
+                "EVENT_RESULTS push is implemented together with the result sync (Phase 8).");
+
             case WELCOME -> throw new IllegalStateException(
                 "WELCOME notifications are not pushed; no device can be registered before the profile is complete.");
         };
@@ -49,6 +66,20 @@ public class PushMessageComposer {
     /** Also used as the RFC 8030 {@code Topic}, so it must stay within [A-Za-z0-9_-]{1,32}. */
     static String tag(String type) {
         return "cthub-" + type;
+    }
+
+    /**
+     * Push tag per spec §2: a newer push replaces an older one for the same target (competition,
+     * the shared "new events" slot, or team profile), keyed by the id carried in the params.
+     */
+    private static String tagFor(NotificationsCreatedEvent.Item item) {
+        Map<String, String> params = item.params();
+        return switch (item.type()) {
+            case EVENT_UPDATE, EVENT_RESULTS -> "cthub-ev-" + params.get("competitionId");
+            case NEW_EVENT -> "cthub-new-events";
+            case TEAM_UPDATE -> "cthub-tp-" + params.get("profileId");
+            case ANNOUNCEMENT, WELCOME -> tag(item.type().name());
+        };
     }
 
     static final String LOGIN_APPROVAL_TYPE = "LOGIN_APPROVAL";

@@ -1,24 +1,29 @@
 import {useEffect, useMemo, useState} from 'react';
-import {useLocation, useNavigate, useParams} from 'react-router-dom';
+import {useLocation, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {
     Box,
+    Button,
     Center,
+    Chip,
     Container,
     Group,
     Loader,
+    Modal,
     Paper,
     SegmentedControl,
     Select,
     SimpleGrid,
     Stack,
+    Switch,
     Text,
     Title,
     Tooltip,
     TooltipGroup
 } from '@mantine/core';
-import {IconCalendar, IconLayoutGrid, IconList, IconTag} from '@tabler/icons-react';
+import {IconBell, IconCalendar, IconLayoutGrid, IconList, IconTag} from '@tabler/icons-react';
 import {useTranslation} from 'react-i18next';
-import {useDocumentTitle, useSessionStorage} from '@mantine/hooks';
+import {useDisclosure, useDocumentTitle, useSessionStorage} from '@mantine/hooks';
+import {notifications as toasts} from '@mantine/notifications';
 import dayjs from 'dayjs';
 import {CompetitionCard} from "../common/CompetitionCard.tsx";
 import {CompetitionsTable} from "../common/CompetitionsTable.tsx";
@@ -29,14 +34,20 @@ import {getCompetitionsListLink, navigateBack} from "../../../utils/routingUtils
 import {CompetitionType} from "../../../api/generated.ts";
 import {SeasonBadge} from "../../common/season/SeasonBadge.tsx";
 import {useAppContext} from "../../../hooks/AppContext.tsx";
+import {useAuth} from "../../auth/AuthContext.tsx";
 import {useMemoryState} from "../../../utils/memoryUtils.ts";
 import {CountryFlag} from "../../common/CountryFlag.tsx";
+import {useFollows} from "../../follows/FollowsContext.tsx";
+
+const STAGES = [CompetitionType.REGIONAL, CompetitionType.QUALIFICATION, CompetitionType.FINAL];
+const COUNTRIES = ['DE', 'AT', 'CH'] as const;
 
 export const SeasonOverview = () => {
     const { seasonId } = useParams<{ seasonId: string }>();
     const { t } = useTranslation();
     const navigate = useNavigate();
     const location = useLocation();
+    const { isAuthenticated } = useAuth();
     const {
         getSeasonDto,
         activeSeason,
@@ -58,6 +69,54 @@ export const SeasonOverview = () => {
     const [sortBy, setSortBy] = useMemoryState<string>(`season-overview-sort`, 'date');
     const [countryFilter, setCountryFilter] = useMemoryState<string>(`season-overview-filter-country`,'ALL');
     const [typeFilter, setTypeFilter] = useMemoryState<string>(`season-overview-filter-type`,'ALL');
+    const [followedOnly, setFollowedOnly] = useMemoryState<boolean>(`season-overview-filter-followed`, false);
+    const { enabled: followsEnabled, isFollowingCompetition } = useFollows();
+
+    // Deep links (e.g. from a NEW_EVENT summary notification) can preset the filters via query params.
+    const [searchParams, setSearchParams] = useSearchParams();
+    useEffect(() => {
+        const country = searchParams.get('country');
+        const stage = searchParams.get('type');
+        if (!country && !stage) return;
+        if (country) setCountryFilter(country);
+        if (stage) setTypeFilter(stage);
+        const next = new URLSearchParams(searchParams);
+        next.delete('country');
+        next.delete('type');
+        setSearchParams(next, { replace: true });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const [notifyModalOpened, { open: openNotifyModal, close: closeNotifyModal }] = useDisclosure(false);
+    const [notifyAlert, setNotifyAlert] = useState<{ enabled: boolean; countries: string[]; stages: string[] } | null>(null);
+    const [notifySaving, setNotifySaving] = useState(false);
+
+    const onNotifyMeClick = () => {
+        if (!isAuthenticated) {
+            navigate('/login', { state: { from: location } });
+            return;
+        }
+        setNotifyAlert({
+            enabled: true,
+            countries: countryFilter === 'ALL' ? [] : [countryFilter],
+            stages: typeFilter === 'ALL' ? [] : [typeFilter],
+        });
+        openNotifyModal();
+    };
+
+    const saveNotifyAlert = async () => {
+        if (!notifyAlert) return;
+        setNotifySaving(true);
+        try {
+            await client.api.updateNewEventAlert(notifyAlert);
+            toasts.show({ color: 'green', message: t('app.competition.overview.notify_modal.save_success') });
+            closeNotifyModal();
+        } catch {
+            toasts.show({ color: 'red', message: t('app.competition.overview.notify_modal.save_error') });
+        } finally {
+            setNotifySaving(false);
+        }
+    };
 
     useEffect(() => {
         // If there is a seasonId in the URL, tell the global context about it
@@ -120,6 +179,11 @@ export const SeasonOverview = () => {
             result = result.filter(comp => comp.type === typeFilter);
         }
 
+        // Apply Followed Filter
+        if (followedOnly && followsEnabled) {
+            result = result.filter(comp => isFollowingCompetition(comp.id));
+        }
+
         // Apply Sorting
         result.sort((a, b) => {
             if (sortBy === 'date') {
@@ -133,7 +197,7 @@ export const SeasonOverview = () => {
         });
 
         return result;
-    }, [competitions, countryFilter, typeFilter, sortBy]);
+    }, [competitions, countryFilter, typeFilter, sortBy, followedOnly, followsEnabled, isFollowingCompetition]);
 
     const handleBackNavigation = () => {
         navigateBack(location, navigate, getCompetitionsListLink(seasonId))
@@ -224,6 +288,23 @@ export const SeasonOverview = () => {
                                 leftSection={sortBy === 'date' ? <IconCalendar size={16} /> : <IconTag size={16} />}
                                 w={160}
                             />
+
+                            {followsEnabled && (
+                                <Switch
+                                    label={t('app.competition.overview.followed_only')}
+                                    checked={followedOnly}
+                                    onChange={(e) => setFollowedOnly(e.currentTarget.checked)}
+                                />
+                            )}
+
+                            <Button
+                                variant="light"
+                                size="sm"
+                                leftSection={<IconBell size={16} />}
+                                onClick={onNotifyMeClick}
+                            >
+                                {t('app.competition.overview.notify_me')}
+                            </Button>
                         </Group>
 
                         {/* Right: Quick Filters */}
@@ -279,6 +360,65 @@ export const SeasonOverview = () => {
                     </>
                 )}
             </Stack>
+
+            <Modal
+                opened={notifyModalOpened}
+                onClose={closeNotifyModal}
+                title={t('app.competition.overview.notify_modal.title')}
+            >
+                {notifyAlert && (
+                    <Stack gap="md">
+                        <Text size="sm" c="dimmed">{t('app.competition.overview.notify_modal.description')}</Text>
+
+                        <Stack gap="xs">
+                            <Text size="sm" fw={500}>{t('app.competition.overview.notify_modal.countries_label')}</Text>
+                            <Chip.Group
+                                multiple
+                                value={notifyAlert.countries}
+                                onChange={(countries) => setNotifyAlert({ ...notifyAlert, countries })}
+                            >
+                                <Group gap="xs">
+                                    {COUNTRIES.map((country) => (
+                                        <Chip key={country} value={country}>{country}</Chip>
+                                    ))}
+                                </Group>
+                            </Chip.Group>
+                            {notifyAlert.countries.length === 0 && (
+                                <Text size="xs" c="dimmed">{t('app.competition.overview.notify_modal.countries_all')}</Text>
+                            )}
+                        </Stack>
+
+                        <Stack gap="xs">
+                            <Text size="sm" fw={500}>{t('app.competition.overview.notify_modal.stages_label')}</Text>
+                            <Chip.Group
+                                multiple
+                                value={notifyAlert.stages}
+                                onChange={(stages) => setNotifyAlert({ ...notifyAlert, stages })}
+                            >
+                                <Group gap="xs">
+                                    {STAGES.map((stage) => (
+                                        <Chip key={stage} value={stage}>
+                                            {t(`app.competition.overview.notify_modal.stages.${stage}` as const)}
+                                        </Chip>
+                                    ))}
+                                </Group>
+                            </Chip.Group>
+                            {notifyAlert.stages.length === 0 && (
+                                <Text size="xs" c="dimmed">{t('app.competition.overview.notify_modal.stages_all')}</Text>
+                            )}
+                        </Stack>
+
+                        <Group justify="flex-end">
+                            <Button variant="subtle" onClick={closeNotifyModal} disabled={notifySaving}>
+                                {t('app.competition.overview.notify_modal.cancel')}
+                            </Button>
+                            <Button onClick={() => void saveNotifyAlert()} loading={notifySaving}>
+                                {t('app.competition.overview.notify_modal.save')}
+                            </Button>
+                        </Group>
+                    </Stack>
+                )}
+            </Modal>
         </Container>
     );
 };

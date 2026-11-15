@@ -99,6 +99,15 @@ public class Competition {
 
     private String awardsHash;
 
+    /**
+     * Set once {@link org.cthub.backend.notification.sync.NewEventNotifier} has evaluated this
+     * competition against every {@code new_event_alert}; {@code null} means it is still pending.
+     * Never reset once set, so a competition that is deactivated and later relisted never alerts
+     * again (spec P5).
+     */
+    @Column(name = "new_event_notified_at")
+    private java.time.Instant newEventNotifiedAt;
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

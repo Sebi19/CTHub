@@ -20,7 +20,7 @@ import {
     Tooltip,
     TooltipGroup
 } from '@mantine/core';
-import {IconBell, IconCalendar, IconLayoutGrid, IconList, IconTag} from '@tabler/icons-react';
+import {IconBell, IconBellRinging, IconCalendar, IconLayoutGrid, IconList, IconTag} from '@tabler/icons-react';
 import {useTranslation} from 'react-i18next';
 import {useDisclosure, useDocumentTitle, useSessionStorage} from '@mantine/hooks';
 import {notifications as toasts} from '@mantine/notifications';
@@ -31,7 +31,7 @@ import {client} from "../../../api.ts";
 import {NotFoundPage} from "../../error/NotFoundPage.tsx";
 import {ServerErrorPage} from "../../error/ServerErrorPage.tsx";
 import {getCompetitionsListLink, navigateBack} from "../../../utils/routingUtils.ts";
-import {CompetitionType} from "../../../api/generated.ts";
+import {CompetitionType, type NewEventAlertDto} from "../../../api/generated.ts";
 import {SeasonBadge} from "../../common/season/SeasonBadge.tsx";
 import {useAppContext} from "../../../hooks/AppContext.tsx";
 import {useAuth} from "../../auth/AuthContext.tsx";
@@ -88,34 +88,76 @@ export const SeasonOverview = () => {
     }, []);
 
     const [notifyModalOpened, { open: openNotifyModal, close: closeNotifyModal }] = useDisclosure(false);
+    // The persisted rule (null until loaded / when unavailable) vs. the draft edited inside the modal.
+    const [savedAlert, setSavedAlert] = useState<NewEventAlertDto | null>(null);
     const [notifyAlert, setNotifyAlert] = useState<{ enabled: boolean; countries: string[]; stages: string[] } | null>(null);
-    const [notifySaving, setNotifySaving] = useState(false);
+    const [notifySaving, setNotifySaving] = useState<'save' | 'delete' | null>(null);
+    const alertActive = !!savedAlert?.enabled;
 
-    const onNotifyMeClick = () => {
+    useEffect(() => {
+        if (!followsEnabled) {
+            setSavedAlert(null);
+            return;
+        }
+        let cancelled = false;
+        client.api.getNewEventAlert()
+            .then(({ data }) => { if (!cancelled) setSavedAlert(data); })
+            .catch(() => { if (!cancelled) setSavedAlert(null); });
+        return () => { cancelled = true; };
+    }, [followsEnabled]);
+
+    const onNotifyMeClick = async () => {
         if (!isAuthenticated) {
             navigate('/login', { state: { from: location } });
             return;
         }
-        setNotifyAlert({
-            enabled: true,
-            countries: countryFilter === 'ALL' ? [] : [countryFilter],
-            stages: typeFilter === 'ALL' ? [] : [typeFilter],
-        });
+        if (!followsEnabled) {
+            navigate('/complete-profile');
+            return;
+        }
+        // Re-fetch so a change made on the settings page (or another tab) is reflected.
+        let current = savedAlert;
+        try {
+            current = (await client.api.getNewEventAlert()).data;
+            setSavedAlert(current);
+        } catch {
+            // Fall back to the last known state.
+        }
+        setNotifyAlert(current?.enabled
+            ? { enabled: true, countries: current.countries ?? [], stages: current.stages ?? [] }
+            : {
+                enabled: true,
+                countries: countryFilter === 'ALL' ? [] : [countryFilter],
+                stages: typeFilter === 'ALL' ? [] : [typeFilter],
+            });
         openNotifyModal();
     };
 
-    const saveNotifyAlert = async () => {
-        if (!notifyAlert) return;
-        setNotifySaving(true);
+    const persistNotifyAlert = async (next: NewEventAlertDto, mode: 'save' | 'delete') => {
+        setNotifySaving(mode);
         try {
-            await client.api.updateNewEventAlert(notifyAlert);
-            toasts.show({ color: 'green', message: t('app.competition.overview.notify_modal.save_success') });
+            const { data } = await client.api.updateNewEventAlert(next);
+            setSavedAlert(data);
+            toasts.show({
+                color: 'green',
+                message: t(mode === 'save'
+                    ? 'app.competition.overview.notify_modal.save_success'
+                    : 'app.competition.overview.notify_modal.delete_success'),
+            });
             closeNotifyModal();
         } catch {
             toasts.show({ color: 'red', message: t('app.competition.overview.notify_modal.save_error') });
         } finally {
-            setNotifySaving(false);
+            setNotifySaving(null);
         }
+    };
+
+    const saveNotifyAlert = () => {
+        if (notifyAlert) void persistNotifyAlert({ ...notifyAlert, enabled: true }, 'save');
+    };
+
+    const deleteNotifyAlert = () => {
+        void persistNotifyAlert({ enabled: false, countries: [], stages: [] }, 'delete');
     };
 
     useEffect(() => {
@@ -298,12 +340,13 @@ export const SeasonOverview = () => {
                             )}
 
                             <Button
-                                variant="light"
+                                variant={alertActive ? 'filled' : 'light'}
+                                color={alertActive ? 'blue' : 'gray'}
                                 size="sm"
-                                leftSection={<IconBell size={16} />}
-                                onClick={onNotifyMeClick}
+                                leftSection={alertActive ? <IconBellRinging size={16} /> : <IconBell size={16} />}
+                                onClick={() => void onNotifyMeClick()}
                             >
-                                {t('app.competition.overview.notify_me')}
+                                {t(alertActive ? 'app.competition.overview.notify_active' : 'app.competition.overview.notify_me')}
                             </Button>
                         </Group>
 
@@ -408,13 +451,30 @@ export const SeasonOverview = () => {
                             )}
                         </Stack>
 
-                        <Group justify="flex-end">
-                            <Button variant="subtle" onClick={closeNotifyModal} disabled={notifySaving}>
-                                {t('app.competition.overview.notify_modal.cancel')}
-                            </Button>
-                            <Button onClick={() => void saveNotifyAlert()} loading={notifySaving}>
-                                {t('app.competition.overview.notify_modal.save')}
-                            </Button>
+                        <Group justify="space-between">
+                            {alertActive ? (
+                                <Button
+                                    variant="subtle"
+                                    color="red"
+                                    onClick={deleteNotifyAlert}
+                                    loading={notifySaving === 'delete'}
+                                    disabled={notifySaving === 'save'}
+                                >
+                                    {t('app.competition.overview.notify_modal.delete')}
+                                </Button>
+                            ) : <span />}
+                            <Group gap="xs">
+                                <Button variant="subtle" onClick={closeNotifyModal} disabled={notifySaving !== null}>
+                                    {t('app.competition.overview.notify_modal.cancel')}
+                                </Button>
+                                <Button
+                                    onClick={saveNotifyAlert}
+                                    loading={notifySaving === 'save'}
+                                    disabled={notifySaving === 'delete'}
+                                >
+                                    {t('app.competition.overview.notify_modal.save')}
+                                </Button>
+                            </Group>
                         </Group>
                     </Stack>
                 )}

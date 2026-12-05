@@ -555,6 +555,7 @@ export const en: I18nLocale = {
                 teams: "Teams",
                 followed_only: "Followed only",
                 notify_me: "Notify me about new competitions",
+                notify_active: "Notifications for new competitions active",
                 notify_modal: {
                     title: "New competition alerts",
                     description: "We'll notify you as soon as a new competition matching your selection is listed. Empty = all.",
@@ -571,6 +572,8 @@ export const en: I18nLocale = {
                     cancel: "Cancel",
                     save_error: "The alert rule could not be saved. Please try again.",
                     save_success: "You'll now be notified about matching new competitions.",
+                    delete: "Turn off notifications",
+                    delete_success: "You'll no longer be notified about new competitions.",
                 },
             }
         },

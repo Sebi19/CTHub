@@ -555,6 +555,7 @@ export const de = {
                 teams: "Teams",
                 followed_only: "Nur gefolgte",
                 notify_me: "Benachrichtige mich bei neuen Wettbewerben",
+                notify_active: "Benachrichtigung bei neuen Wettbewerben aktiv",
                 notify_modal: {
                     title: "Benachrichtigung bei neuen Wettbewerben",
                     description: "Wir benachrichtigen dich, sobald ein neuer Wettbewerb gelistet wird, der zu deiner Auswahl passt. Leer = alle.",
@@ -571,6 +572,8 @@ export const de = {
                     cancel: "Abbrechen",
                     save_error: "Die Benachrichtigungsregel konnte nicht gespeichert werden. Bitte versuche es erneut.",
                     save_success: "Du wirst jetzt bei passenden neuen Wettbewerben benachrichtigt.",
+                    delete: "Benachrichtigung deaktivieren",
+                    delete_success: "Du wirst nicht mehr über neue Wettbewerbe benachrichtigt.",
                 },
             }
         },

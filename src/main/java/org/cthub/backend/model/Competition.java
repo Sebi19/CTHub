@@ -28,7 +28,7 @@ public class Competition {
 
     private String slug; // "weinviertel"
     private Integer flowId;
-    private Integer challengeId;
+    private Integer drahtId; // Draht venue id, referenced by Draht's "qualifiesTo"
 
     private Double latitude; // 48.603
     private Double longitude; // 16.192
@@ -60,6 +60,10 @@ public class Competition {
     private String resultsUrlPart; // "weinviertel"
 
     private String qualificationUrlPart; // "weinviertel-qualifikation"
+
+    // Announced number of teams advancing to the next competition (Draht), null if unknown.
+    // Once results are published, the advancing places take precedence over this value.
+    private Integer qualificationSpots;
 
     @NotNull
     @Column(nullable = false)

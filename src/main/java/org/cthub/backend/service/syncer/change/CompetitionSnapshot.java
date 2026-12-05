@@ -7,7 +7,7 @@ import java.util.Arrays;
 
 /**
  * Minimal view of a {@link Competition} taken <em>before</em> {@code
- * FlowApiPersister.upsertEventAndTeams} mutates it, so {@link CompetitionChangeDetector} can diff old
+ * FlowApiPersister.upsertCompetition} mutates it, so {@link CompetitionChangeDetector} can diff old
  * vs. new without touching managed entity state (spec &sect;1.4).
  */
 public record CompetitionSnapshot(boolean active, LocalDate date, LocalDate endDate, String normalizedLocation) {

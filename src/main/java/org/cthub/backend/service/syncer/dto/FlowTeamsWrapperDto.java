@@ -9,6 +9,7 @@ public class FlowTeamsWrapperDto {
     private FlowTeamsLaneDto[] lanes;
 
     public FlowTeamsLaneDto getChallengeLane() {
+        if (lanes == null) return null;
         for (FlowTeamsLaneDto lane : lanes) {
             if ("Challenge".equalsIgnoreCase(lane.getName())) {
                 return lane;

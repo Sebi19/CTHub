@@ -1,6 +1,7 @@
 package org.cthub.backend.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.cthub.backend.dto.competition.CompetitionDetailDto;
 import org.cthub.backend.dto.competition.CompetitionResultsDto;
 import org.cthub.backend.dto.competition.CompetitionShortInfoDto;
@@ -22,10 +23,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CompetitionService {
+
+    private static final Pattern DRAHT_ID_PATTERN = Pattern.compile("\\d{1,9}");
 
     private final CompetitionRepository competitionRepository;
     private final SeasonTeamRepository seasonTeamRepository;
@@ -39,8 +45,11 @@ public class CompetitionService {
     @Transactional(readOnly = true)
     public CompetitionDetailDto getCompetitionDetails(String seasonId, String urlPart) {
 
-        // 1. Get the base competition using BOTH identifiers
+        // 1. Get the base competition using BOTH identifiers. Numeric URL parts are also resolved as
+        // Draht id, so links created before a competition had a Flow slug keep working (the frontend
+        // redirects to the returned urlPart).
         Competition competition = competitionRepository.findByUrlPartAndSeasonId(urlPart, seasonId)
+            .or(() -> findByDrahtId(seasonId, urlPart))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Competition not found"));
 
         Long compId = competition.getId();
@@ -52,9 +61,11 @@ public class CompetitionService {
 
         // Fetch next competition
         if (competition.getQualificationUrlPart() != null) {
-            Competition nextComp = competitionRepository.findByUrlPartAndSeasonId(competition.getQualificationUrlPart(), seasonId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Next competition not found for qualificationUrlPart: " + competition.getQualificationUrlPart()));
-            detailDto.setNextCompetition(competitionMapper.toShortInfoDto(nextComp));
+            competitionRepository.findByUrlPartAndSeasonId(competition.getQualificationUrlPart(), seasonId)
+                .ifPresentOrElse(
+                    nextComp -> detailDto.setNextCompetition(competitionMapper.toShortInfoDto(nextComp)),
+                    () -> log.warn("Next competition '{}' of {} not found in season {}",
+                        competition.getQualificationUrlPart(), competition.getName(), seasonId));
         }
 
         // Fetch previous competitions
@@ -78,9 +89,21 @@ public class CompetitionService {
                 .build();
 
             detailDto.setResults(resultsDto);
+
+            long advancing = places.stream().filter(Place::isAdvancing).count();
+            if (advancing > 0 && competition.getType() != Competition.CompetitionType.FINAL) {
+                detailDto.setQualificationSpots((int) advancing);
+            }
         }
 
         return detailDto;
+    }
+
+    private Optional<Competition> findByDrahtId(String seasonId, String urlPart) {
+        if (!DRAHT_ID_PATTERN.matcher(urlPart).matches()) return Optional.empty();
+        return competitionRepository.findAllByDrahtIdAndSeasonId(Integer.parseInt(urlPart), seasonId)
+            .stream()
+            .findFirst();
     }
 
     @Transactional(readOnly = true)

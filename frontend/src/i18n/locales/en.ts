@@ -422,6 +422,11 @@ export const en: I18nLocale = {
                 date: "Date",
                 location: "Location",
                 contact: "Contact",
+                qualification: "Advancement",
+                qualification_spots_one: "{{count}} team advances",
+                qualification_spots_other: "{{count}} teams advance",
+                qualification_spots_for_one: "{{count}} team advances to",
+                qualification_spots_for_other: "{{count}} teams advance to",
             },
             teams: {
                 title: "Registered Teams ({{registeredCount}}/{{maxCount}})",

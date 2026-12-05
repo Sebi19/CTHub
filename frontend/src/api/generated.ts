@@ -685,6 +685,8 @@ export interface CompetitionDetailDto {
   registeredTeamCount?: number;
   /** @format int32 */
   maxTeamCount?: number;
+  /** @format int32 */
+  qualificationSpots?: number;
   newApiCompetition: boolean;
 }
 
@@ -1968,6 +1970,20 @@ export class Api<
     triggerFullSync: (params: RequestParams = {}) =>
       this.request<string, any>({
         path: `/api/syncer/trigger-sync`,
+        method: "GET",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags sync-test-controller
+     * @name TriggerResultsSync
+     * @request GET:/api/syncer/trigger-results-sync
+     */
+    triggerResultsSync: (params: RequestParams = {}) =>
+      this.request<string, any>({
+        path: `/api/syncer/trigger-results-sync`,
         method: "GET",
         ...params,
       }),

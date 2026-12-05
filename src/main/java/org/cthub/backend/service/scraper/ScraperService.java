@@ -248,49 +248,70 @@ public class ScraperService {
         }
 
         // --- STEP 2: RESULTS (Robot Game & Awards) ---
-        ScrapedRobotGameResultsDto robotGameDto = null;
-        ScrapedAwardsAndRanksDto awardsDto = null;
-
         // Determine Results URL: Use the one from DTO (freshly discovered) or fallback to DB
         String resultsUrlPart = (detailsDto != null && detailsDto.getResultsUrlPart() != null)
             ? detailsDto.getResultsUrlPart()
             : comp.getResultsUrlPart();
 
-        if (resultsUrlPart != null) {
-            // A. Robot Game
-            String robotGameResultsHtml = fetchOrNull(ROBOT_GAME_RESULTS_BASE_URL + resultsUrlPart);
-
-            if (robotGameResultsHtml != null) {
-                String newRgHash = parser.computeRobotGameHash(robotGameResultsHtml);
-                if (!newRgHash.isEmpty() && (ignoreHashes || !newRgHash.equals(comp.getRobotGameHash()))) {
-                    log.info("🤖 Parsing Scores for: {}", comp.getName());
-                    robotGameDto = parser.parseRobotGameResults(robotGameResultsHtml);
-                    robotGameDto.setContentHash(newRgHash);
-                    dataChanged = true;
-                }
-            }
-
-            // B. Awards
-            String awardsResultsHtml = fetchOrNull(AWARDS_RESULTS_BASE_URL + resultsUrlPart);
-
-            if (awardsResultsHtml != null) {
-                String newAwardsHash = parser.computeAwardsHash(awardsResultsHtml);
-                if (!newAwardsHash.isEmpty() && (ignoreHashes || !newAwardsHash.equals(comp.getAwardsHash()))) {
-                    log.info("🏆 Parsing Awards for: {}", comp.getName());
-                    awardsDto = parser.parseAwardResults(awardsResultsHtml);
-                    awardsDto.setContentHash(newAwardsHash);
-                    dataChanged = true;
-                }
-            }
+        ScrapedResultsDto results = scrapeResults(comp, resultsUrlPart, ignoreHashes);
+        if (results.hasChanges()) {
+            dataChanged = true;
         }
 
         // --- STEP 3: PERSIST (Unified Transaction) ---
         if (dataChanged) {
             log.info("💾 Persisting updates for: {}", comp.getName());
-            persister.updateCompetition(comp, detailsDto, robotGameDto, awardsDto);
+            persister.updateCompetition(comp, detailsDto, results.robotGame(), results.awards());
             return true;
         }
         return false;
+    }
+
+    /**
+     * Scrapes only the evaluation pages (robot game & awards) of a competition, using its stored
+     * {@code resultsUrlPart}. Pages whose hash is unchanged are left out of the result.
+     */
+    public ScrapedResultsDto scrapeChangedResults(Competition comp) {
+        return scrapeResults(comp, comp.getResultsUrlPart(), false);
+    }
+
+    public void persistResults(Competition comp, ScrapedResultsDto results) {
+        if (!results.hasChanges()) return;
+        log.info("💾 Persisting results for: {}", comp.getName());
+        persister.updateCompetition(comp, null, results.robotGame(), results.awards());
+    }
+
+    private ScrapedResultsDto scrapeResults(Competition comp, String resultsUrlPart, boolean ignoreHashes) {
+        if (!isPresent(resultsUrlPart)) return new ScrapedResultsDto(null, null);
+
+        ScrapedRobotGameResultsDto robotGameDto = null;
+        ScrapedAwardsAndRanksDto awardsDto = null;
+
+        // A. Robot Game
+        String robotGameResultsHtml = fetchOrNull(ROBOT_GAME_RESULTS_BASE_URL + resultsUrlPart);
+
+        if (robotGameResultsHtml != null) {
+            String newRgHash = parser.computeRobotGameHash(robotGameResultsHtml);
+            if (!newRgHash.isEmpty() && (ignoreHashes || !newRgHash.equals(comp.getRobotGameHash()))) {
+                log.info("🤖 Parsing Scores for: {}", comp.getName());
+                robotGameDto = parser.parseRobotGameResults(robotGameResultsHtml);
+                robotGameDto.setContentHash(newRgHash);
+            }
+        }
+
+        // B. Awards
+        String awardsResultsHtml = fetchOrNull(AWARDS_RESULTS_BASE_URL + resultsUrlPart);
+
+        if (awardsResultsHtml != null) {
+            String newAwardsHash = parser.computeAwardsHash(awardsResultsHtml);
+            if (!newAwardsHash.isEmpty() && (ignoreHashes || !newAwardsHash.equals(comp.getAwardsHash()))) {
+                log.info("🏆 Parsing Awards for: {}", comp.getName());
+                awardsDto = parser.parseAwardResults(awardsResultsHtml);
+                awardsDto.setContentHash(newAwardsHash);
+            }
+        }
+
+        return new ScrapedResultsDto(robotGameDto, awardsDto);
     }
 
     private List<Competition> syncOverview(Season season, boolean ignoreHashes) {
@@ -395,7 +416,7 @@ public class ScraperService {
         return candidates;
     }
 
-    private void evictActiveSeasonCaches() {
+    public void evictActiveSeasonCaches() {
         if (cacheManager.getCache("globalLeaderboardActiveSeason") != null) {
             cacheManager.getCache("globalLeaderboardActiveSeason").clear();
         }

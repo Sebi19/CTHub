@@ -196,7 +196,8 @@ npm run gen:api
 - Public pages are available without logging in.
 - The frontend checks the current session on startup via `/api/auth/me`.
 - Swagger UI is available after the backend starts at `http://localhost:8080/swagger-ui.html`.
-- In production, scheduled scraping runs hourly for quick result syncs and nightly for full synchronization.
+- In production, the hourly Flow API sync also checks the results pages of started events (resolved via `handson.tools`, hash-gated so corrections are picked up). An additional quick result sync (06:30–23:30) checks only events still without results and refreshes their teams from Flow before storing new results.
+- The competition sync uses the Draht venues (`/venues?types=regio,quali,final`, program `challenge`) as the source of truth for which competitions exist. Flow's `/api/public/event-links` maps Draht ids to Flow events, which add the slug, teams, address and contact. Competitions without a Flow event yet use their Draht id as URL part (`/competition/2026-27/726/Qualifikation_Österreich_-_Weinviertel`; the trailing name segment is decorative and ignored). Numeric URL parts always resolve by Draht id, so these links redirect to the slug URL once the event is published in Flow.
 
 ## Authentication & Registration
 

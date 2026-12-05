@@ -5,9 +5,10 @@ import { Link } from 'react-router-dom';
 import type { FollowDto } from '../../api/generated.ts';
 import { FollowTargetTypeDto } from '../../api/generated.ts';
 import { useFollows } from './FollowsContext.tsx';
+import { getCompetitionPath } from '../../utils/routingUtils.ts';
 
 const linkFor = (follow: FollowDto): string => {
-    if (follow.competition) return `/competition/${follow.competition.seasonId}/${follow.competition.urlPart}`;
+    if (follow.competition) return getCompetitionPath(follow.competition.seasonId, follow.competition.urlPart, follow.competition.name);
     if (follow.teamProfile) return `/${follow.teamProfile.customUrl}`;
     if (follow.seasonTeam) return `/team/${follow.seasonTeam.seasonId}/${follow.seasonTeam.fllId}`;
     return '/';

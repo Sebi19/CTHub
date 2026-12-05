@@ -17,11 +17,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class SyncTestController {
 
     private final FlowApiSyncerService syncerService;
+
     @GetMapping("/trigger-sync")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<String> triggerFullSync() {
         // Run in background
         syncerService.syncActiveSeason();
         return ResponseEntity.ok("🌙 Full Sync started in background.");
+    }
+
+    @GetMapping("/trigger-results-sync")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<String> triggerResultsSync() {
+        syncerService.runQuickResultSync();
+        return ResponseEntity.ok("⚡ Quick Result Sync started in background.");
     }
 }

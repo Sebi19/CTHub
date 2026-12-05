@@ -3,6 +3,7 @@ package org.cthub.backend.repository;
 import org.cthub.backend.model.Competition;
 import org.cthub.backend.model.Season;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -32,11 +33,35 @@ public interface CompetitionRepository extends JpaRepository<Competition, Long> 
         @Param("urlPart") String urlPart,
         @Param("seasonId") String seasonId);
 
+    /** Active ones first, so a stale duplicate never shadows the live competition. */
     @Query("SELECT c FROM Competition c " +
+        "JOIN FETCH c.season s " +
         "LEFT JOIN FETCH c.links " +
-        "WHERE c.flowId = :flowId")
-    Optional<Competition> findByFlowId(
-        @Param("flowId") Integer flowId);
+        "WHERE c.drahtId = :drahtId AND s.id = :seasonId " +
+        "ORDER BY c.active DESC, c.id DESC")
+    List<Competition> findAllByDrahtIdAndSeasonId(
+        @Param("drahtId") Integer drahtId,
+        @Param("seasonId") String seasonId);
+
+    // Flow events are reused across seasons, so the flow id is only unique within a season
+    @Query("SELECT c FROM Competition c " +
+        "JOIN FETCH c.season s " +
+        "LEFT JOIN FETCH c.links " +
+        "WHERE c.flowId = :flowId AND s.id = :seasonId")
+    Optional<Competition> findByFlowIdAndSeasonId(
+        @Param("flowId") Integer flowId,
+        @Param("seasonId") String seasonId);
+
+    /** Transitional match for competitions synced before draht_id existed (V24). */
+    Optional<Competition> findFirstBySeason_IdAndDrahtIdIsNullAndNameIgnoreCase(String seasonId, String name);
+
+    @Modifying
+    @Query("UPDATE Competition c SET c.qualificationUrlPart = :newUrlPart " +
+        "WHERE c.season.id = :seasonId AND c.qualificationUrlPart = :oldUrlPart")
+    int renameQualificationUrlPart(
+        @Param("seasonId") String seasonId,
+        @Param("oldUrlPart") String oldUrlPart,
+        @Param("newUrlPart") String newUrlPart);
 
     @Query("SELECT c FROM Competition c " +
         "JOIN FETCH c.season s " +
@@ -79,12 +104,12 @@ public interface CompetitionRepository extends JpaRepository<Competition, Long> 
 
     int countBySeasonAndActiveTrue(Season season);
 
-    /** Active, Flow-synced competitions of the season that no new-event alert has considered yet (spec P5). */
+    /** Active, API-synced competitions of the season that no new-event alert has considered yet (spec P5). */
     @Query("SELECT c FROM Competition c " +
         "JOIN FETCH c.season s " +
         "WHERE s.id = :seasonId " +
         "AND c.active = true " +
-        "AND c.flowId IS NOT NULL " +
+        "AND c.drahtId IS NOT NULL " +
         "AND c.newEventNotifiedAt IS NULL")
     List<Competition> findPendingNewEventAlerts(@Param("seasonId") String seasonId);
 

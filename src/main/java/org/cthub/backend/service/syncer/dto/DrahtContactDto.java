@@ -5,8 +5,7 @@ import lombok.Data;
 
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class FlowSeasonRelDto {
-    private Integer id;
+public class DrahtContactDto {
     private String name;
-    private Integer year;
+    private String email;
 }

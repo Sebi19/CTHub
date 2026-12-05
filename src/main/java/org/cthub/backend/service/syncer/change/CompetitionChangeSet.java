@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * Everything that changed about one competition in a single sync run (spec &sect;1.4/&sect;1.5).
  * {@link org.cthub.backend.service.syncer.FlowApiPersister} builds exactly one of these per call to
- * {@code upsertEventAndTeams}/{@code deactivateMissingEvents} and publishes a
+ * {@code upsertCompetition}/{@code deactivateMissingEvents} and publishes a
  * {@code CompetitionChangedEvent} for it only when {@link #isEmpty()} is {@code false}.
  *
  * @param created           {@code true} for a brand-new competition - {@code dateChange},

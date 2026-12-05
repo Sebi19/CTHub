@@ -5,7 +5,8 @@ import lombok.Data;
 
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class FlowLevelRelDto {
-    private Integer id;
+public class DrahtVenueRefDto {
+    private Integer id; // Draht venue id (Competition.drahtId)
     private String name;
+    private String nameEn;
 }

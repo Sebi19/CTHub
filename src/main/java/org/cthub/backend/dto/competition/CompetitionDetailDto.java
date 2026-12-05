@@ -52,6 +52,10 @@ public class CompetitionDetailDto {
     private int registeredTeamCount;
     private int maxTeamCount;
 
+    // Teams advancing to nextCompetition: the advancing places once results exist, otherwise the
+    // number announced by Draht. Null if unknown.
+    private Integer qualificationSpots;
+
     @NotNull
     boolean newApiCompetition; // every competition since 2026-27
 }

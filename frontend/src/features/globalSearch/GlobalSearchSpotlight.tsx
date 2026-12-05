@@ -9,6 +9,7 @@ import {type SearchResultItemDto, SearchResultTypeDto} from "../../api/generated
 import {SeasonBadge} from "../common/season/SeasonBadge.tsx";
 import {CompetitionTypeBadge} from "../common/competition/CompetitionTypeBadge.tsx";
 import {getFormattedCompetitionDate} from "../../utils/competitionUtils.ts";
+import {getCompetitionPath} from "../../utils/routingUtils.ts";
 import {CompetitionTypeIcon} from "../common/competition/CompetitionTypeIcon.tsx";
 import { useTranslation } from 'react-i18next';
 import { useAppContext } from '../../hooks/AppContext.tsx';
@@ -174,7 +175,7 @@ export function GlobalSearchSpotlight() {
                     if (result.type === SearchResultTypeDto.COMPETITION && result.competition) {
                         const comp = result.competition;
                         return (
-                            <Spotlight.Action key={index} onClick={() => { navigate(`/competition/${comp.season.id}/${comp.urlPart}`); spotlight.close(); }}>
+                            <Spotlight.Action key={index} onClick={() => { navigate(getCompetitionPath(comp.season.id, comp.urlPart, comp.name)); spotlight.close(); }}>
                                 <div style={gridItemStyle}>
                                     <CompetitionTypeIcon type={comp.type} size={36} />
 

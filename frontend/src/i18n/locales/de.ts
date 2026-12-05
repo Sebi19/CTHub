@@ -422,6 +422,11 @@ export const de = {
                 date: "Datum",
                 location: "Austragungsort",
                 contact: "Kontakt",
+                qualification: "Weiterkommen",
+                qualification_spots_one: "{{count}} Team qualifiziert sich",
+                qualification_spots_other: "{{count}} Teams qualifizieren sich",
+                qualification_spots_for_one: "{{count}} Team qualifiziert sich für",
+                qualification_spots_for_other: "{{count}} Teams qualifizieren sich für",
             },
             teams: {
                 title: "Registrierte Teams ({{registeredCount}}/{{maxCount}})",

@@ -18,11 +18,22 @@ public class SyncerScheduler {
     // HOURLY API SYNC ⚡
     // ==========================================
     // Runs at the top of every hour (e.g., 08:00, 09:00, 10:00).
-    // Since the API sync is lightning-fast and bypasses DOM scraping,
-    // it is completely safe to run this frequently to keep team counts and metadata fresh.
+    // Syncs metadata and teams from the Flow API, then checks the results pages of all started
+    // events (hash-gated, so unchanged pages are not re-persisted and corrections are picked up).
     @Scheduled(cron = "0 0 * * * *", zone = "Europe/Vienna")
     public void scheduleActiveSeasonSync() {
         log.info("⏰ Scheduler triggered: Hourly API Sync for the active season");
         syncerService.syncActiveSeason();
+    }
+
+    // ==========================================
+    // HOURLY QUICK RESULT SYNC 🏆
+    // ==========================================
+    // Runs at half past every hour from 06:30 to 23:30, in addition to the API sync above.
+    // Only checks started events that have no results yet.
+    @Scheduled(cron = "0 30 6-23 * * *", zone = "Europe/Vienna")
+    public void scheduleQuickResultSync() {
+        log.info("⏰ Scheduler triggered: Hourly Quick Result Sync");
+        syncerService.runQuickResultSync();
     }
 }

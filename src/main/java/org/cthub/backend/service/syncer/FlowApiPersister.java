@@ -11,10 +11,12 @@ import org.cthub.backend.repository.SeasonTeamRepository;
 import org.cthub.backend.service.syncer.change.CompetitionChangeDetector;
 import org.cthub.backend.service.syncer.change.CompetitionChangeSet;
 import org.cthub.backend.service.syncer.change.CompetitionSnapshot;
+import org.cthub.backend.service.syncer.dto.DrahtContactDto;
 import org.cthub.backend.service.syncer.dto.DrahtVenueDto;
-import org.cthub.backend.service.syncer.dto.FlowEventDto;
+import org.cthub.backend.service.syncer.dto.FlowEventLinkDto;
 import org.cthub.backend.service.syncer.dto.FlowPublicInfoDto;
 import org.cthub.backend.service.syncer.dto.FlowTeamDto;
+import org.cthub.backend.service.syncer.dto.FlowTeamsLaneDto;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,131 +41,261 @@ public class FlowApiPersister {
     private final ApplicationEventPublisher eventPublisher;
 
     /**
-     * @return the active flag plus what changed in this sync run, so the (Phase 4) notification
+     * Upserts the competition of a Draht venue (the source of truth for which competitions exist),
+     * enriched with Flow data when the venue is linked to a published Flow event.
+     *
+     * @param venue      the Draht venue (program "challenge")
+     * @param link       the Flow event of the venue, or {@code null} if it isn't published in Flow (yet)
+     * @param publicInfo Flow's public info of {@code link} (teams, address, contact), or {@code null}
+     *                   if unlinked or not available
+     * @return the competition id, active flag and what changed in this sync run, so the notification
      * pipeline can tell followers about it.
      */
     @Transactional
-    public UpsertResult upsertEventAndTeams(Season activeSeason, FlowEventDto eventDto, FlowPublicInfoDto publicInfo, DrahtVenueDto venueDto) {
-
-        // 1. Find existing competition
-        Optional<Competition> existingOpt = competitionRepository.findByFlowId(eventDto.getId());
-        if (existingOpt.isEmpty()) {
-            existingOpt = competitionRepository.findBySlugAndSeasonId(eventDto.getSlug(), activeSeason.getId());
+    public UpsertResult upsertCompetition(Season season, DrahtVenueDto venue, FlowEventLinkDto link, FlowPublicInfoDto publicInfo) {
+        Competition.CompetitionType type = mapType(venue.getType());
+        if (type == null) {
+            log.warn("⏭️ Skipped Draht venue {} ({}) with unknown type '{}'.", venue.getId(), venue.getName(), venue.getType());
+            return new UpsertResult(null, false, null);
         }
 
-        // 2. HARD DEPENDENCY CHECK: Missing Venue Data
-        if (venueDto == null) {
-            if (!(eventDto.getSlug().contains("finale-2") || eventDto.getSlug().toLowerCase().contains("quali"))) {
-                if (existingOpt.isPresent()) {
-                    Competition comp = existingOpt.get();
-                    if (comp.isActive()) {
-                        comp.setActive(false);
-                        competitionRepository.save(comp);
-                        log.info("📉 Deactivated {} because Draht venue data went missing.", comp.getName());
-                        return finish(false, removedChangeSet(comp));
-                    }
-                } else {
-                    log.warn("⏭️ Skipped new event {} because Draht venue data is missing.", eventDto.getName());
-                }
-                return finish(false, null);
-            }
-        }
-
-        // 3. UPSERT ACTIVE COMPETITION
+        Optional<Competition> existingOpt = findExisting(season, venue, link);
         boolean created = existingOpt.isEmpty();
-        Competition comp = existingOpt.orElseGet(() -> Competition.builder().season(activeSeason).build());
+        Competition comp = existingOpt.orElseGet(() -> Competition.builder().season(season).build());
         CompetitionSnapshot before = created ? null : CompetitionSnapshot.of(comp);
+        String previousUrlPart = comp.getUrlPart();
+        String urlPart = resolveUrlPart(season, comp, venue, link);
 
-        comp.setFlowId(eventDto.getId());
-        comp.setChallengeId(eventDto.getChallengeProgram().getEvent());
-        comp.setSlug(eventDto.getSlug());
-        if (eventDto.getSlug().endsWith("-c")) {
-            comp.setUrlPart(eventDto.getSlug().substring(0, eventDto.getSlug().length() - 2));
-            } else if (eventDto.getSlug().endsWith("-ec")) {
-            comp.setUrlPart(eventDto.getSlug().substring(0, eventDto.getSlug().length() - 3));
+        comp.setDrahtId(venue.getId());
+        if (link != null) {
+            comp.setFlowId(link.getEventId());
+            comp.setSlug(link.getSlug());
         } else {
-            comp.setUrlPart(eventDto.getSlug());
+            // No (longer a) Flow page. The flow id is kept, results may still be published for it.
+            comp.setSlug(null);
         }
-        comp.setName(eventDto.getName());
+        comp.setUrlPart(urlPart);
+        comp.setName(venue.getName().strip());
+        comp.setType(type);
         comp.setActive(true);
 
-        // Map Level to CompetitionType
-        int level = eventDto.getLevel();
-        if (level == 1) {
-            comp.setType(Competition.CompetitionType.REGIONAL);
-        } else if (level == 2) {
-            comp.setType(Competition.CompetitionType.QUALIFICATION);
-        } else {
-            comp.setType(Competition.CompetitionType.FINAL);
-        }
-
-        LocalDate startDate = parseEventDate(eventDto.getDate());
-        int days = eventDto.getDays() != null ? eventDto.getDays() : 1;
-        LocalDate endDate = startDate != null ? startDate.plusDays(days - 1) : null;
+        LocalDate startDate = parseEventDate(venue.getDate());
+        LocalDate endDate = parseEventDate(venue.getEndDate());
         comp.setDate(startDate);
-        comp.setEndDate(endDate);
+        comp.setEndDate(startDate == null ? null : (endDate != null && endDate.isAfter(startDate) ? endDate : startDate));
 
-        if (venueDto != null && venueDto.getCountry() != null) {
-            comp.setCountry(venueDto.getCountry().toUpperCase());
-        } else if (level == 2) {
-            if (eventDto.getName().toLowerCase().contains("deutschland")) {
-                comp.setCountry("DE");
+        String country = resolveCountry(venue, type);
+        if (country != null) {
+            comp.setCountry(country);
+        }
+        comp.setLatitude(venue.getLat());
+        comp.setLongitude(venue.getLon());
+        comp.setQualificationSpots(venue.getQualiSpots());
+
+        // Flow drops a program's lane entirely once it has no registrations left (e.g. `lanes: []`),
+        // so loaded public info without a Challenge lane means no teams rather than unknown.
+        List<FlowTeamDto> flowTeams = null;
+        if (publicInfo != null && publicInfo.getTeams() != null) {
+            FlowTeamsLaneDto challengeLane = publicInfo.getTeams().getChallengeLane();
+            if (challengeLane != null) {
+                flowTeams = challengeLane.getTeams() != null ? challengeLane.getTeams() : List.of();
+                comp.setMaxTeamCount(challengeLane.getCapacity());
+            } else {
+                flowTeams = List.of();
+                comp.setMaxTeamCount(venue.getCapacity() != null ? venue.getCapacity() : 0);
             }
-            if (eventDto.getName().toLowerCase().contains("schweiz")) {
-                comp.setCountry("CH");
-            }
-            if (eventDto.getName().toLowerCase().contains("österreich")) {
-                comp.setCountry("AT");
-            }
-        } else if (level == 3) {
-            comp.setCountry("DE"); // Hardcode to germany for 2027 final
+            comp.setRegisteredTeamCount(flowTeams.size());
+        } else if (link == null) {
+            comp.setMaxTeamCount(venue.getCapacity() != null ? venue.getCapacity() : 0);
+            comp.setRegisteredTeamCount(venue.getRegistered() != null ? venue.getRegistered() : 0);
         }
 
-        if (venueDto != null) {
-            comp.setLatitude(venueDto.getLat());
-            comp.setLongitude(venueDto.getLon());
-        }
-
-        if (publicInfo != null && publicInfo.getTeams() != null && publicInfo.getTeams().getChallengeLane() != null) {
-            comp.setMaxTeamCount(publicInfo.getTeams().getChallengeLane().getCapacity());
-            comp.setRegisteredTeamCount(publicInfo.getTeams().getChallengeLane().getTeams().size());
-        }
-
-        // Map Details from Public Info
+        // Flow's address/contact win when linked (they are what the event page shows and often differ
+        // from Draht's); if Flow's public info is temporarily unavailable, the stored values are kept.
         if (publicInfo != null) {
-            comp.setLocation(publicInfo.getAddress());
-
+            comp.setLocation(hasText(publicInfo.getAddress()) ? publicInfo.getAddress() : drahtAddress(venue));
             if (publicInfo.getContact() != null && !publicInfo.getContact().isEmpty()) {
                 Competition.ContactInfo contact = new Competition.ContactInfo();
                 contact.setContactName(publicInfo.getContact().getFirst().getContact());
                 contact.setContactEmail(publicInfo.getContact().getFirst().getContactEmail());
                 comp.setContact(contact);
+            } else {
+                applyDrahtContact(comp, venue);
             }
+        } else if (link == null) {
+            comp.setLocation(drahtAddress(venue));
+            applyDrahtContact(comp, venue);
         }
 
         competitionRepository.save(comp);
 
-        // 2. UPSERT TEAMS
-        TeamSyncResult teamSync = TeamSyncResult.EMPTY;
-        if (publicInfo != null && publicInfo.getTeams() != null && publicInfo.getTeams().getChallengeLane() != null) {
-            teamSync = syncTeams(comp, activeSeason, publicInfo.getTeams().getChallengeLane().getTeams());
+        if (previousUrlPart != null && !previousUrlPart.equals(urlPart)) {
+            int renamed = competitionRepository.renameQualificationUrlPart(season.getId(), previousUrlPart, urlPart);
+            log.info("🔀 URL of {} changed from '{}' to '{}' ({} qualification links updated).",
+                comp.getName(), previousUrlPart, urlPart, renamed);
         }
 
-        CompetitionChangeSet changes = buildChangeSet(comp, activeSeason, created, before, teamSync);
-        return finish(true, changes);
+        TeamSyncResult teamSync = flowTeams != null
+            ? syncTeams(comp, season, flowTeams)
+            : TeamSyncResult.EMPTY;
+
+        CompetitionChangeSet changes = buildChangeSet(comp, season, created, before, teamSync);
+        return finish(comp.getId(), true, changes);
     }
 
     /**
-     * Soft deletes any active competitions in the DB that were not part of the current API sync.
+     * Draht id first, then (for competitions synced before draht_id existed) Flow id, slug and
+     * finally the name, so that existing competitions keep their URL, follows and results.
+     */
+    private Optional<Competition> findExisting(Season season, DrahtVenueDto venue, FlowEventLinkDto link) {
+        List<Competition> byDrahtId = competitionRepository.findAllByDrahtIdAndSeasonId(venue.getId(), season.getId());
+        if (!byDrahtId.isEmpty()) {
+            if (byDrahtId.size() > 1) {
+                log.warn("Multiple competitions with Draht id {} in season {}, using {}.",
+                    venue.getId(), season.getId(), byDrahtId.getFirst().getId());
+            }
+            return Optional.of(byDrahtId.getFirst());
+        }
+        if (link != null) {
+            Optional<Competition> byFlow = competitionRepository.findByFlowIdAndSeasonId(link.getEventId(), season.getId())
+                .or(() -> competitionRepository.findBySlugAndSeasonId(link.getSlug(), season.getId()));
+            if (byFlow.isPresent()) return byFlow;
+        }
+        return competitionRepository.findFirstBySeason_IdAndDrahtIdIsNullAndNameIgnoreCase(season.getId(), venue.getName().strip());
+    }
+
+    /**
+     * The URL part is derived from the Flow slug when there is one. Venues without a Flow event fall
+     * back to their Draht id, which the competition endpoint also resolves later on, so such links
+     * keep working once a slug exists. An existing URL part is never dropped just because the Flow
+     * link disappeared, and never changed to one another competition of the season already uses.
+     */
+    private String resolveUrlPart(Season season, Competition comp, DrahtVenueDto venue, FlowEventLinkDto link) {
+        String fallback = comp.getUrlPart() != null ? comp.getUrlPart() : String.valueOf(venue.getId());
+        if (link == null || !hasText(link.getSlug())) {
+            return fallback;
+        }
+
+        String desired = urlPartFromSlug(link.getSlug());
+        if (desired.equals(comp.getUrlPart())) {
+            return desired;
+        }
+        Optional<Competition> holder = competitionRepository.findByUrlPartAndSeasonId(desired, season.getId());
+        if (holder.isPresent() && !holder.get().getId().equals(comp.getId())) {
+            log.warn("⚠️ URL part '{}' of {} is already used by competition {}, keeping '{}'.",
+                desired, venue.getName(), holder.get().getId(), fallback);
+            return fallback;
+        }
+        return desired;
+    }
+
+    static String urlPartFromSlug(String slug) {
+        if (slug.endsWith("-c")) return slug.substring(0, slug.length() - 2);
+        if (slug.endsWith("-ec")) return slug.substring(0, slug.length() - 3);
+        return slug;
+    }
+
+    static Competition.CompetitionType mapType(String drahtType) {
+        if (drahtType == null) return null;
+        return switch (drahtType.toLowerCase()) {
+            case "regio" -> Competition.CompetitionType.REGIONAL;
+            case "quali" -> Competition.CompetitionType.QUALIFICATION;
+            case "final" -> Competition.CompetitionType.FINAL;
+            default -> null;
+        };
+    }
+
+    /**
+     * Draht's country is the organizing partner's, which is wrong for some qualifications (e.g. the
+     * Austrian one is reported as "de"), so the country in a qualification's name takes precedence.
+     */
+    static String resolveCountry(DrahtVenueDto venue, Competition.CompetitionType type) {
+        if (type == Competition.CompetitionType.QUALIFICATION && venue.getName() != null) {
+            String name = venue.getName().toLowerCase();
+            if (name.contains("deutschland")) return "DE";
+            if (name.contains("österreich")) return "AT";
+            if (name.contains("schweiz")) return "CH";
+        }
+        return hasText(venue.getCountry()) ? venue.getCountry().strip().toUpperCase() : null;
+    }
+
+    private static String drahtAddress(DrahtVenueDto venue) {
+        if (hasText(venue.getAddress())) return venue.getAddress();
+        return hasText(venue.getLocation()) ? venue.getLocation() : null;
+    }
+
+    private static void applyDrahtContact(Competition comp, DrahtVenueDto venue) {
+        if (venue.getContacts() == null || venue.getContacts().isEmpty()) return;
+        DrahtContactDto drahtContact = venue.getContacts().getFirst();
+        if (!hasText(drahtContact.getName()) && !hasText(drahtContact.getEmail())) return;
+        Competition.ContactInfo contact = new Competition.ContactInfo();
+        contact.setContactName(drahtContact.getName());
+        contact.setContactEmail(drahtContact.getEmail());
+        comp.setContact(contact);
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    @Transactional
+    public void updateResultsUrlPart(Long competitionId, String resultsUrlPart) {
+        competitionRepository.findById(competitionId).ifPresent(comp -> {
+            comp.setResultsUrlPart(resultsUrlPart);
+            competitionRepository.save(comp);
+            log.info("🔗 Stored results URL part '{}' for {}", resultsUrlPart, comp.getName());
+        });
+    }
+
+    /**
+     * Links every competition of the season to the competition its Draht venue {@code qualifiesTo},
+     * by matching the referenced Draht id against {@link Competition#getDrahtId()}. Runs after all
+     * events are upserted, since the target (e.g. the final) may only be created later in the run.
+     * Competitions without a (resolvable) {@code qualifiesTo} keep their current link.
      */
     @Transactional
-    public void deactivateMissingEvents(Season season, Set<String> successfullySyncedSlugs) {
+    public void linkQualifications(Season season, Map<Integer, DrahtVenueDto> venueMap) {
+        List<Competition> comps = competitionRepository.findAllBySeason(season);
+        Map<Integer, Competition> byDrahtId = comps.stream()
+            .filter(c -> c.isActive() && c.getDrahtId() != null)
+            .collect(Collectors.toMap(Competition::getDrahtId, Function.identity(), (a, b) -> a));
+
+        List<Competition> changed = new ArrayList<>();
+        for (Competition comp : comps) {
+            if (comp.getDrahtId() == null) continue;
+            DrahtVenueDto venue = venueMap.get(comp.getDrahtId());
+            if (venue == null || venue.getQualifiesTo() == null || venue.getQualifiesTo().getId() == null) continue;
+
+            Integer targetDrahtId = venue.getQualifiesTo().getId();
+            Competition target = byDrahtId.get(targetDrahtId);
+            if (target == null || target.getId().equals(comp.getId())) {
+                log.debug("Qualification target {} of {} not found in season {}", targetDrahtId, comp.getName(), season.getId());
+                continue;
+            }
+
+            if (!target.getUrlPart().equals(comp.getQualificationUrlPart())) {
+                log.info("🔗 {} now qualifies to {}", comp.getName(), target.getName());
+                comp.setQualificationUrlPart(target.getUrlPart());
+                changed.add(comp);
+            }
+        }
+
+        if (!changed.isEmpty()) {
+            competitionRepository.saveAll(changed);
+        }
+    }
+
+    /**
+     * Soft deletes any active competitions in the DB that were not part of the current sync.
+     */
+    @Transactional
+    public void deactivateMissingEvents(Season season, Set<Long> keptCompetitionIds) {
         List<Competition> existingComps = competitionRepository.findAllBySeason(season);
         boolean changesMade = false;
 
         for (Competition comp : existingComps) {
             // If it's active in the DB but wasn't in the API response
-            if (comp.isActive() && !successfullySyncedSlugs.contains(comp.getSlug())) {
+            if (comp.isActive() && !keptCompetitionIds.contains(comp.getId())) {
                 log.info("📉 Competition disappeared from API list: {} (Setting inactive)", comp.getName());
                 comp.setActive(false);
                 changesMade = true;
@@ -177,11 +309,11 @@ public class FlowApiPersister {
     }
 
     /** Wraps the boolean/changeset pair and publishes the change event, if any, exactly once. */
-    private UpsertResult finish(boolean active, CompetitionChangeSet changes) {
+    private UpsertResult finish(Long competitionId, boolean active, CompetitionChangeSet changes) {
         if (changes != null && !changes.isEmpty()) {
             eventPublisher.publishEvent(new CompetitionChangedEvent(changes));
         }
-        return new UpsertResult(active, changes);
+        return new UpsertResult(competitionId, active, changes);
     }
 
     private CompetitionChangeSet removedChangeSet(Competition comp) {

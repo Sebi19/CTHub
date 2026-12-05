@@ -1,30 +1,36 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useLocation, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {
-    Container,
-    Title,
-    Text,
-    Group,
-    Loader,
-    Button,
-    Center,
-    Stack,
     Alert,
     Anchor,
-    Card, SimpleGrid, Box
+    Box,
+    Button,
+    Card,
+    Center,
+    Container,
+    Group,
+    Loader,
+    SimpleGrid,
+    Stack,
+    Text,
+    Title
 } from '@mantine/core';
 import {
+    IconArrowRight,
     IconCalendar,
-    IconMapPin,
     IconExternalLink,
+    IconInfoCircle,
+    IconMapPin,
     IconRobot,
+    IconSitemap,
+    IconTicket,
     IconTrophy,
-    IconUsers,
-    IconInfoCircle, IconUser, IconArrowRight, IconSitemap
+    IconUser,
+    IconUsers
 } from '@tabler/icons-react';
 
 // Import our new tab components
-import type {CompetitionDetailDto} from "../../../api/generated.ts";
+import {type CompetitionDetailDto, CompetitionType} from "../../../api/generated.ts";
 import {client} from "../../../api.ts";
 import {CompetitionTeamsTab} from "./CompetitionTeamsTab.tsx";
 import {useTranslation} from "react-i18next";
@@ -33,8 +39,14 @@ import {CompetitionAwardsTab} from "./CompetitionAwardsTab.tsx";
 import {useDocumentTitle, useSessionStorage} from "@mantine/hooks";
 import {CompetitionPreviousTab} from "./CompetitionPreviousTab.tsx";
 import {getCompetitionTypeColor, getFormattedCompetitionDate} from "../../../utils/competitionUtils.ts";
-import {getCompetitionLink, getCompetitionsListLink, navigateBack} from "../../../utils/routingUtils.ts";
-import { SeasonBadge } from '../../common/season/SeasonBadge.tsx';
+import {
+    getCompetitionLink,
+    getCompetitionPath,
+    getCompetitionsListLink,
+    navigateBack,
+    safeDecode
+} from "../../../utils/routingUtils.ts";
+import {SeasonBadge} from '../../common/season/SeasonBadge.tsx';
 import {CompetitionTypeBadge} from "../../common/competition/CompetitionTypeBadge.tsx";
 import {type SwipeableTabItem, SwipeableTabs} from "../../common/layout/SwipeableTabs.tsx";
 import {NotFoundPage} from "../../error/NotFoundPage.tsx";
@@ -54,6 +66,7 @@ export const CompetitionDetailPage = () => {
     const [competition, setCompetition] = useState<CompetitionDetailDto | null>(null);
     const [errorCode, setErrorCode] = useState<number | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    const loadedCompetitionRef = useRef<CompetitionDetailDto | null>(null);
 
     useEffect(() => {
         if (seasonId) {
@@ -136,7 +149,7 @@ export const CompetitionDetailPage = () => {
 
     const currentTab = activeTab || (competition?.results ? 'awards' : 'teams');
 
-    const officialUrl = `https://www.first-lego-league.org/${i18n.resolvedLanguage}/challenge-${seasonId}/${urlPart}`;
+    const officialUrl = `https://www.first-lego-league.org/${i18n.resolvedLanguage}/challenge-${seasonId}/${competition?.urlPart ?? urlPart}`;
 
     const flowUrl = `https://flow.hands-on-technology.org/${competition?.slug}`;
 
@@ -156,11 +169,15 @@ export const CompetitionDetailPage = () => {
 
     useEffect(() => {
         if (!seasonId || !urlPart) return;
+        // Already loaded, we only got here by replacing the URL with the canonical one below.
+        const loaded = loadedCompetitionRef.current;
+        if (loaded && loaded.season.id === seasonId && loaded.urlPart === urlPart) return;
         setIsLoading(true);
+        setErrorCode(null);
 
-        // Use your generated client (adjust method name if different)
         client.api.getCompetitionDetails(seasonId, urlPart)
             .then((res) => {
+                loadedCompetitionRef.current = res.data;
                 setCompetition(res.data);
                 setIsLoading(false);
             })
@@ -171,6 +188,16 @@ export const CompetitionDetailPage = () => {
                 setIsLoading(false);
             });
     }, [seasonId, urlPart, t]);
+
+    // Draht-id links (/competition/2026-27/726/...) and outdated title segments are replaced with the
+    // canonical URL, e.g. once the competition got a Flow slug.
+    useEffect(() => {
+        if (!competition || competition.season.id !== seasonId) return;
+        const canonicalPath = getCompetitionPath(competition.season.id, competition.urlPart, competition.name);
+        if (safeDecode(canonicalPath) !== safeDecode(location.pathname)) {
+            navigate(`${canonicalPath}${location.search}${location.hash}`, { replace: true });
+        }
+    }, [competition, seasonId, location.pathname, location.search, location.hash, navigate]);
 
     const handleBackNavigation = () => {
         navigateBack(location, navigate, getCompetitionsListLink(seasonId))
@@ -260,6 +287,26 @@ export const CompetitionDetailPage = () => {
                                 </Stack>
                             </Card>
                         )}
+
+                        {/* Qualification Card */}
+                        {competition.qualificationSpots != null && competition.type != CompetitionType.FINAL && (
+                            <Card withBorder radius="md" p="md" bg="transparent">
+                                <Group gap="xs" mb="xs" c="dimmed">
+                                    <IconTicket size={20}/>
+                                    <Text fw={500}>{t('app.competition.detail.qualification')}</Text>
+                                </Group>
+                                {competition.nextCompetition ? (
+                                    <Stack gap={0}>
+                                        <Text>{t('app.competition.detail.qualification_spots_for', {count: competition.qualificationSpots})}</Text>
+                                        <Anchor component={Link} to={getCompetitionLink(competition.nextCompetition)} size="sm">
+                                            {competition.nextCompetition.name}
+                                        </Anchor>
+                                    </Stack>
+                                ) : (
+                                    <Text>{t('app.competition.detail.qualification_spots', {count: competition.qualificationSpots})}</Text>
+                                )}
+                            </Card>
+                        )}
                     </SimpleGrid>
                 </Box>
 
@@ -287,7 +334,7 @@ export const CompetitionDetailPage = () => {
                         </Button>
                     )}
 
-                    {competition.newApiCompetition && (
+                    {competition.newApiCompetition && competition.slug && (
                         <Button
                             component="a"
                             href={flowUrl}

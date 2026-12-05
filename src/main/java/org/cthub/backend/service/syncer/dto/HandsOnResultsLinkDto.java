@@ -6,10 +6,8 @@ import lombok.Data;
 
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class FlowProgramDto {
-    private Integer id;
-    @JsonProperty("draht_id")
-    private Integer drahtId;
-    private Integer event;
-    private String name;
+public class HandsOnResultsLinkDto {
+    @JsonProperty("first_program")
+    private Integer firstProgram;
+    private String url;
 }

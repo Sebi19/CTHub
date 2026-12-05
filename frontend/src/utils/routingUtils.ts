@@ -2,10 +2,30 @@ import type { Location, NavigateFunction } from 'react-router-dom';
 import type {CompetitionShortInfoDto, SeasonTeamSummaryDto} from '../api/generated';
 
 /**
+ * Competitions without a Flow slug use their Draht id as URL part (e.g. /competition/2026-27/726).
+ * Those URLs get the competition name appended as a purely decorative segment which the router
+ * ignores, so the URL stays readable without breaking when the name changes.
+ */
+export const getCompetitionPath = (seasonId: string, urlPart: string, name?: string): string => {
+    const base = `/competition/${seasonId}/${urlPart}`;
+    if (!/^\d+$/.test(urlPart) || !name) return base;
+    const title = name.trim().replace(/[/?#%\\]/g, '').replace(/\s+/g, '_');
+    return title ? `${base}/${encodeURIComponent(title)}` : base;
+};
+
+/**
  * Generates the standard router link for a competition.
  */
 export const getCompetitionLink = (comp: CompetitionShortInfoDto): string => {
-    return `/competition/${comp.season.id}/${comp.urlPart}`;
+    return getCompetitionPath(comp.season.id, comp.urlPart, comp.name);
+};
+
+export const safeDecode = (path: string): string => {
+    try {
+        return decodeURIComponent(path);
+    } catch {
+        return path;
+    }
 };
 
 /**

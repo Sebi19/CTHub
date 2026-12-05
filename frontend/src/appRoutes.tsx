@@ -83,7 +83,7 @@ export function AppRoutes() {
 
                 <Route path="competitions/:seasonId" element={<SeasonOverview/>}/>
 
-                <Route path="competition/:seasonId/:urlPart" element={<CompetitionDetailPage/>}/>
+                <Route path="competition/:seasonId/:urlPart/:title?" element={<CompetitionDetailPage/>}/>
 
                 <Route path="team/:seasonId/:fllId" element={<SeasonTeamDetailPage/>}/>
 

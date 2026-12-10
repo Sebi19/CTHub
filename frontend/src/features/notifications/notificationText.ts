@@ -93,6 +93,45 @@ function renderEventUpdate(t: TFunction, params: Record<string, string>): Notifi
     return { title: params.competitionName, body: lines.join('\n') };
 }
 
+/** Mirrors the backend's {@code Nomination.AwardCategory}. */
+type AwardCategory = 'CHAMPION' | 'RESEARCH' | 'CORE_VALUES' | 'ROBOT_DESIGN' | 'ROBOT_GAME' | 'COACHING';
+
+function renderEventResults(t: TFunction, params: Record<string, string>): NotificationText {
+    const lines: string[] = [];
+    lines.push(t(params.kind === 'UPDATED'
+        ? 'app.notifications.types.EVENT_RESULTS.updated'
+        : 'app.notifications.types.EVENT_RESULTS.published'));
+
+    const podium: string[] = [];
+    for (let i = 0; params[`podium${i}Name`] !== undefined; i++) {
+        podium.push(`${params[`podium${i}Place`]}. ${params[`podium${i}Name`]}`);
+    }
+    if (podium.length > 0) {
+        lines.push(t('app.notifications.types.EVENT_RESULTS.podium', { podium: podium.join(' · ') }));
+    }
+
+    // Mirrors the backend's NotificationTextRenderer#renderEventResults
+    for (let i = 0; params[`team${i}Name`] !== undefined; i++) {
+        const name = params[`team${i}Name`];
+        const details: string[] = [];
+        const place = params[`team${i}Place`];
+        if (place) details.push(t('app.notifications.types.EVENT_RESULTS.place', { place }));
+        if (params[`team${i}Advancing`] === 'true') details.push(t('app.notifications.types.EVENT_RESULTS.advancing'));
+        (params[`team${i}Awards`] ?? '').split(',').filter(Boolean).forEach((category) => details.push(
+            t('app.notifications.types.EVENT_RESULTS.award', {
+                award: t(`app.notifications.types.EVENT_RESULTS.awardCategory.${category as AwardCategory}`),
+            })));
+        const rank = params[`team${i}RobotGameRank`];
+        if (rank) details.push(t('app.notifications.types.EVENT_RESULTS.robotGameRank', { rank }));
+
+        lines.push(details.length > 0
+            ? t('app.notifications.types.EVENT_RESULTS.team', { name, details: details.join(' · ') })
+            : t('app.notifications.types.EVENT_RESULTS.teamOnly', { name }));
+    }
+
+    return { title: params.competitionName, body: lines.join('\n') };
+}
+
 function renderNewEvent(t: TFunction, params: Record<string, string>): NotificationText {
     const language = i18n.resolvedLanguage ?? 'de';
 
@@ -164,6 +203,8 @@ export function getNotificationText(t: TFunction, notification: NotificationDto)
             };
         case NotificationTypeDto.EVENT_UPDATE:
             return renderEventUpdate(t, params);
+        case NotificationTypeDto.EVENT_RESULTS:
+            return renderEventResults(t, params);
         case NotificationTypeDto.NEW_EVENT:
             return renderNewEvent(t, params);
         case NotificationTypeDto.TEAM_UPDATE:

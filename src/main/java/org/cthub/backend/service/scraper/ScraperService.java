@@ -275,6 +275,12 @@ public class ScraperService {
         return scrapeResults(comp, comp.getResultsUrlPart(), false);
     }
 
+    /** Like {@link #scrapeChangedResults(Competition)}, but at a results URL part that isn't stored (yet). */
+    public ScrapedResultsDto scrapeChangedResults(Competition comp, String resultsUrlPart) {
+        // Usually a guess, so a missing page is expected and not worth a warning
+        return scrapeResults(comp, resultsUrlPart, false, true);
+    }
+
     public void persistResults(Competition comp, ScrapedResultsDto results) {
         if (!results.hasChanges()) return;
         log.info("💾 Persisting results for: {}", comp.getName());
@@ -282,13 +288,17 @@ public class ScraperService {
     }
 
     private ScrapedResultsDto scrapeResults(Competition comp, String resultsUrlPart, boolean ignoreHashes) {
+        return scrapeResults(comp, resultsUrlPart, ignoreHashes, false);
+    }
+
+    private ScrapedResultsDto scrapeResults(Competition comp, String resultsUrlPart, boolean ignoreHashes, boolean quiet) {
         if (!isPresent(resultsUrlPart)) return new ScrapedResultsDto(null, null);
 
         ScrapedRobotGameResultsDto robotGameDto = null;
         ScrapedAwardsAndRanksDto awardsDto = null;
 
         // A. Robot Game
-        String robotGameResultsHtml = fetchOrNull(ROBOT_GAME_RESULTS_BASE_URL + resultsUrlPart);
+        String robotGameResultsHtml = fetchOrNull(ROBOT_GAME_RESULTS_BASE_URL + resultsUrlPart, quiet);
 
         if (robotGameResultsHtml != null) {
             String newRgHash = parser.computeRobotGameHash(robotGameResultsHtml);
@@ -300,7 +310,7 @@ public class ScraperService {
         }
 
         // B. Awards
-        String awardsResultsHtml = fetchOrNull(AWARDS_RESULTS_BASE_URL + resultsUrlPart);
+        String awardsResultsHtml = fetchOrNull(AWARDS_RESULTS_BASE_URL + resultsUrlPart, quiet);
 
         if (awardsResultsHtml != null) {
             String newAwardsHash = parser.computeAwardsHash(awardsResultsHtml);
@@ -377,6 +387,10 @@ public class ScraperService {
     // ==========================================
 
     private String fetchOrNull(String url) {
+        return fetchOrNull(url, false);
+    }
+
+    private String fetchOrNull(String url, boolean quiet) {
         try {
             return Jsoup.connect(url)
                 .userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChallengeTeamHub/1.0")
@@ -385,7 +399,8 @@ public class ScraperService {
                 .outerHtml();
         } catch (IOException e) {
             // Log warning but return null (don't crash the scraper)
-            log.warn("⚠️ Could not fetch {}: {}", url, e.getMessage());
+            if (quiet) log.debug("Could not fetch {}: {}", url, e.getMessage());
+            else log.warn("⚠️ Could not fetch {}: {}", url, e.getMessage());
             return null;
         }
     }

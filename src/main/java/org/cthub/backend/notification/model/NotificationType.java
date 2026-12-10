@@ -21,7 +21,7 @@ public enum NotificationType {
     ANNOUNCEMENT(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
     /** Date/location/removal/team changes on a followed competition, or on an event a followed team is in. */
     EVENT_UPDATE(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
-    /** Results published/updated for a followed competition or team (Phase 8). */
+    /** Results published/updated for a followed competition, or for one a followed team took part in. */
     EVENT_RESULTS(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),
     /** A new competition matches the recipient's new-event alert rule. */
     NEW_EVENT(EnumSet.of(NotificationChannel.EMAIL, NotificationChannel.PUSH)),

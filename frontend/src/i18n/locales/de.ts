@@ -786,6 +786,23 @@ export const de = {
                 EVENT_RESULTS: {
                     label: "Ergebnisse",
                     description: "Veröffentlichte und aktualisierte Ergebnisse bei gefolgten Wettbewerben.",
+                    published: "Die Ergebnisse sind da!",
+                    updated: "Die Ergebnisse wurden aktualisiert.",
+                    podium: "🏆 {{podium}}",
+                    team: "⭐ {{name}}: {{details}}",
+                    teamOnly: "⭐ {{name}}",
+                    place: "{{place}}. Platz",
+                    advancing: "qualifiziert",
+                    award: "Pokal {{award}}",
+                    robotGameRank: "Robot-Game: {{rank}}. Platz",
+                    awardCategory: {
+                        CHAMPION: "Champion",
+                        RESEARCH: "Forschung",
+                        CORE_VALUES: "Grundwerte",
+                        ROBOT_DESIGN: "Roboterdesign",
+                        ROBOT_GAME: "Robot-Game",
+                        COACHING: "Coaching",
+                    },
                 },
                 NEW_EVENT: {
                     label: "Neue Wettbewerbe",

@@ -38,14 +38,11 @@ public class NotificationMailComposer {
             case ANNOUNCEMENT -> new NotificationMailModel(
                 recipient.getFirstName(), params.get("title"), params.get("body"), actionUrl, typeLabel);
 
-            case EVENT_UPDATE, NEW_EVENT, TEAM_UPDATE -> {
+            case EVENT_UPDATE, EVENT_RESULTS, NEW_EVENT, TEAM_UPDATE -> {
                 RenderedNotification rendered = renderer.render(item.type(), params, locale);
                 yield new NotificationMailModel(
                     recipient.getFirstName(), rendered.title(), rendered.body(), actionUrl, typeLabel);
             }
-
-            case EVENT_RESULTS -> throw new IllegalStateException(
-                "EVENT_RESULTS mail is implemented together with the result sync (Phase 8).");
 
             case WELCOME -> throw new IllegalStateException(
                 "WELCOME notifications are not delivered by e-mail; the transactional welcome mail covers them.");

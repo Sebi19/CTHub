@@ -786,6 +786,23 @@ export const en: I18nLocale = {
                 EVENT_RESULTS: {
                     label: "Results",
                     description: "Published and updated results for competitions you follow.",
+                    published: "Results are out!",
+                    updated: "The results were updated.",
+                    podium: "🏆 {{podium}}",
+                    team: "⭐ {{name}}: {{details}}",
+                    teamOnly: "⭐ {{name}}",
+                    place: "Place {{place}}",
+                    advancing: "qualified",
+                    award: "{{award}} award",
+                    robotGameRank: "Robot Game: place {{rank}}",
+                    awardCategory: {
+                        CHAMPION: "Champion",
+                        RESEARCH: "Research",
+                        CORE_VALUES: "Core Values",
+                        ROBOT_DESIGN: "Robot Design",
+                        ROBOT_GAME: "Robot Game",
+                        COACHING: "Coaching",
+                    },
                 },
                 NEW_EVENT: {
                     label: "New competitions",

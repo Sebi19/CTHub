@@ -3,6 +3,7 @@ package org.cthub.backend.notification.render;
 import lombok.RequiredArgsConstructor;
 import org.cthub.backend.notification.model.NotificationType;
 import org.cthub.backend.notification.params.CompetitionUpdateParams;
+import org.cthub.backend.notification.params.EventResultsParams;
 import org.cthub.backend.notification.params.NewEventParams;
 import org.cthub.backend.notification.params.TeamUpdateParams;
 import org.springframework.context.MessageSource;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Turns (type, params, locale) into the title + body lines shown in the bell, push, and e-mail, so
@@ -37,9 +39,7 @@ public class NotificationTextRenderer {
             case EVENT_UPDATE -> renderEventUpdate(CompetitionUpdateParams.fromParams(params), locale);
             case NEW_EVENT -> renderNewEvent(NewEventParams.fromParams(params), locale);
             case TEAM_UPDATE -> renderTeamUpdate(TeamUpdateParams.fromParams(params), locale);
-
-            case EVENT_RESULTS -> throw new IllegalStateException(
-                "EVENT_RESULTS rendering lands together with the result sync (Phase 8).");
+            case EVENT_RESULTS -> renderEventResults(EventResultsParams.fromParams(params), locale);
 
             case ANNOUNCEMENT, WELCOME -> throw new IllegalStateException(
                 type + " is authored directly and is not rendered by " + getClass().getSimpleName() + ".");
@@ -110,6 +110,40 @@ public class NotificationTextRenderer {
         } else {
             lines.add(msg(manyKey, locale, totalCount, joined));
         }
+    }
+
+    private RenderedNotification renderEventResults(EventResultsParams p, Locale locale) {
+        List<String> lines = new ArrayList<>();
+        lines.add(msg(p.kind() == EventResultsParams.Kind.PUBLISHED
+            ? "notification.eventResults.published" : "notification.eventResults.updated", locale));
+
+        if (!p.podium().isEmpty()) {
+            String podium = p.podium().stream()
+                .map(entry -> entry.place() + ". " + entry.name())
+                .collect(Collectors.joining(" · "));
+            lines.add(msg("notification.eventResults.podium", locale, podium));
+        }
+
+        for (EventResultsParams.TeamResult team : p.teams()) {
+            List<String> parts = new ArrayList<>();
+            if (team.place() != null) {
+                parts.add(msg("notification.eventResults.place", locale, String.valueOf(team.place())));
+            }
+            if (team.advancing()) {
+                parts.add(msg("notification.eventResults.advancing", locale));
+            }
+            for (String award : team.awards()) {
+                parts.add(msg("notification.eventResults.award", locale, msg("notification.awardCategory." + award, locale)));
+            }
+            if (team.robotGameRank() != null) {
+                parts.add(msg("notification.eventResults.robotGameRank", locale, String.valueOf(team.robotGameRank())));
+            }
+            lines.add(parts.isEmpty()
+                ? msg("notification.eventResults.teamOnly", locale, team.name())
+                : msg("notification.eventResults.team", locale, team.name(), String.join(" · ", parts)));
+        }
+
+        return new RenderedNotification(p.competitionName(), lines);
     }
 
     private RenderedNotification renderNewEvent(NewEventParams p, Locale locale) {

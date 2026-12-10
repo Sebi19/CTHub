@@ -2,6 +2,7 @@ package org.cthub.backend.notification.render;
 
 import org.cthub.backend.notification.model.NotificationType;
 import org.cthub.backend.notification.params.CompetitionUpdateParams;
+import org.cthub.backend.notification.params.EventResultsParams;
 import org.cthub.backend.notification.params.NewEventParams;
 import org.cthub.backend.notification.params.TeamUpdateParams;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,7 @@ class NotificationTextRendererTest {
 
         assertThat(rendered.title()).isEqualTo("FLL Regional Berlin");
         assertThat(rendered.bodyLines()).containsExactly(
-            "Datum ge\u00e4ndert: 10.01.2026 \u2192 17.01.2026",
+            "Datum geändert: 10.01.2026 → 17.01.2026",
             "Neuer Ort: Messe Berlin");
     }
 
@@ -77,7 +78,7 @@ class NotificationTextRendererTest {
         RenderedNotification rendered = render(NotificationType.EVENT_UPDATE, params.toParams(), Locale.ENGLISH);
 
         assertThat(rendered.bodyLines()).containsExactly(
-            "\u2b50 Robo Rangers registered",
+            "⭐ Robo Rangers registered",
             "5 new teams: Code Crafters, Byte Busters +3");
     }
 
@@ -91,7 +92,7 @@ class NotificationTextRendererTest {
 
         RenderedNotification rendered = render(NotificationType.EVENT_UPDATE, params.toParams(), Locale.ENGLISH);
 
-        assertThat(rendered.bodyLines()).containsExactly("\u2b50 Robo Rangers registered");
+        assertThat(rendered.bodyLines()).containsExactly("⭐ Robo Rangers registered");
     }
 
     @Test
@@ -119,11 +120,11 @@ class NotificationTextRendererTest {
 
         RenderedNotification de = render(NotificationType.NEW_EVENT, params.toParams(), Locale.GERMAN);
         assertThat(de.title()).isEqualTo("Neues Event: FLL Regional Hamburg");
-        assertThat(de.bodyLines()).containsExactly("Regionalwettbewerb \u00b7 Germany \u00b7 01.03.2026");
+        assertThat(de.bodyLines()).containsExactly("Regionalwettbewerb · Germany · 01.03.2026");
 
         RenderedNotification en = render(NotificationType.NEW_EVENT, params.toParams(), Locale.ENGLISH);
         assertThat(en.title()).isEqualTo("New event: FLL Regional Hamburg");
-        assertThat(en.bodyLines()).containsExactly("Regional Competition \u00b7 Germany \u00b7 1 Mar 2026");
+        assertThat(en.bodyLines()).containsExactly("Regional Competition · Germany · 1 Mar 2026");
     }
 
     @Test
@@ -185,13 +186,56 @@ class NotificationTextRendererTest {
         RenderedNotification rendered = render(NotificationType.TEAM_UPDATE, params.toParams(), Locale.GERMAN);
 
         assertThat(rendered.bodyLines()).containsExactly(
-            "Das Teamprofil Robo Rangers wurde gel\u00f6scht. Du folgst jetzt den einzelnen Teams: Robo Rangers 2024, Robo Rangers 2025");
+            "Das Teamprofil Robo Rangers wurde gelöscht. Du folgst jetzt den einzelnen Teams: Robo Rangers 2024, Robo Rangers 2025");
     }
 
     @Test
-    void eventResultsAndAuthoredTypesAreNotRendered() {
-        assertThatThrownBy(() -> renderer.render(NotificationType.EVENT_RESULTS, Map.of(), Locale.GERMAN))
-            .isInstanceOf(IllegalStateException.class);
+    void rendersEventResultsForCompetitionFollowersInGerman() {
+        EventResultsParams params = EventResultsParams.builder()
+            .competitionId(1)
+            .competitionName("FLL Regional Berlin")
+            .seasonId("2025-2026")
+            .kind(EventResultsParams.Kind.PUBLISHED)
+            .scope(EventResultsParams.Scope.FULL)
+            .podium(List.of(
+                new EventResultsParams.PodiumEntry(1, "Robo Rangers"),
+                new EventResultsParams.PodiumEntry(2, "Code Crafters"),
+                new EventResultsParams.PodiumEntry(3, "Byte Busters")))
+            .teams(List.of(
+                new EventResultsParams.TeamResult("Robo Rangers", 1, 2, true, List.of("RESEARCH")),
+                new EventResultsParams.TeamResult("Lego Lions", null, null, false, List.of())))
+            .build();
+
+        RenderedNotification rendered = render(NotificationType.EVENT_RESULTS, params.toParams(), Locale.GERMAN);
+
+        assertThat(rendered.title()).isEqualTo("FLL Regional Berlin");
+        assertThat(rendered.bodyLines()).containsExactly(
+            "Die Ergebnisse sind da!",
+            "🏆 1. Robo Rangers · 2. Code Crafters · 3. Byte Busters",
+            "⭐ Robo Rangers: 1. Platz · qualifiziert · Pokal Forschung · Robot-Game: 2. Platz",
+            "⭐ Lego Lions");
+    }
+
+    @Test
+    void rendersUpdatedEventResultsForTeamFollowersInEnglish() {
+        EventResultsParams params = EventResultsParams.builder()
+            .competitionId(1)
+            .competitionName("FLL Regional Berlin")
+            .seasonId("2025-2026")
+            .kind(EventResultsParams.Kind.UPDATED)
+            .scope(EventResultsParams.Scope.TEAM)
+            .teams(List.of(new EventResultsParams.TeamResult("Robo Rangers", 12, 1000, false, List.of("CORE_VALUES"))))
+            .build();
+
+        RenderedNotification rendered = render(NotificationType.EVENT_RESULTS, params.toParams(), Locale.ENGLISH);
+
+        assertThat(rendered.bodyLines()).containsExactly(
+            "The results were updated.",
+            "⭐ Robo Rangers: Place 12 · Core Values award · Robot Game: place 1000");
+    }
+
+    @Test
+    void authoredTypesAreNotRendered() {
         assertThatThrownBy(() -> renderer.render(NotificationType.ANNOUNCEMENT, Map.of(), Locale.GERMAN))
             .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> renderer.render(NotificationType.WELCOME, Map.of(), Locale.GERMAN))
